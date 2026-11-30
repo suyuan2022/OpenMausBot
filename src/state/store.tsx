@@ -3172,7 +3172,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }
           break;
         }
-        case "window-pref": applyWindowPref(frame); break;
+        case "window-pref": applyWindowPref(frame); break; case "inbox.changed": window.dispatchEvent(new Event("suyuan:inbox-changed")); break;
         case "theme": applyThemeFrame(frame); break; case "apps-catalog": appCatalogAnnounced(); break;
         case "config": forgetSharedSession();
           rawDispatch({
@@ -3205,7 +3205,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       onFrame: (frame) => {
         publishLiveFrame(frame as ServerFrame);
         const queued = withoutScreenPixels(frame as ServerFrame); // the store reads only a screen frame's botId
-        if (hydrated) store.enqueueFrame(queued, frame.kind === "live.call"); else pendingFrames.push(queued);
+        if (hydrated) store.enqueueFrame(queued, frame.kind === "live.call" || frame.kind === "inbox.changed"); else pendingFrames.push(queued);
       },
     });
     return () => {

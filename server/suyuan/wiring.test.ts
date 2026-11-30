@@ -268,12 +268,22 @@ describe("suyuan-v2 thin-fork wiring", () => {
     const hook = source("src/suyuan/use-suyuan.ts");
     expect(hook).toContain("const loaded = state.hydrated === true;");
     expect(hook).toContain("useInboxCatchUp(inboxCatchUpKey(state), loaded);");
+    expect(hook).toContain("useInboxVisibleSeen(state, { inboxOpen, backLabel });");
+    expect(hook).toContain("useEffect(() => installInboxSwipe(), []);");
     const place = source("server/host/place-inbox.ts");
     expect(place).toContain("readsWith?(lineThread: string, opened: string): boolean;");
-    expect(place).toContain("if (!line.seen && (line.threadId === threadId || deps.readsWith?.(line.threadId, threadId)) && lineFor(auth, line))");
+    expect(place).toContain("seenByVisible?(");
+    expect(place).toContain("if (!line.seen && (line.threadId === threadId || line.sourceThreadId === threadId || deps.readsWith?.(line.threadId, threadId)) && lineFor(auth, line))");
+    expect(place).toContain("seenVisible(auth: RequestAuth,");
+    expect(source("server/routes/inbox.ts")).toContain('if (path === "/api/inbox/seen")');
+    expect(source("server/request-auth.ts")).toContain('{ methods: ["POST"], path: /^\\/api\\/inbox\\/(?:read-all|seen)$/ }');
+    expect(source("server/automation-reports.ts")).toContain("messageId: posted.id, routineId: run.routineId");
+    expect(source("src/state/store.tsx")).toContain('case "inbox.changed": window.dispatchEvent(new Event("suyuan:inbox-changed")); break;');
+    expect(source("src/state/store.tsx")).toContain('frame.kind === "live.call" || frame.kind === "inbox.changed"');
     const index = source("server/index.ts");
-    expect(index).toContain('import { readsWith as suyuanReadsWith } from "./suyuan/inbox-read.ts";');
-    expect(index).toContain("createPlaceInbox({ dataDir: DATA_DIR, readsWith: (lineThread, opened) => suyuanReadsWith(store, lineThread, opened, (id) => delegatorOf(id)?.threadId ?? null),");
+    expect(index).toContain('import { lineReadByVisible as suyuanLineReadByVisible, readsWith as suyuanReadsWith } from "./suyuan/inbox-read.ts";');
+    expect(index).toContain('changed: () => broadcast({ kind: "inbox.changed" })');
+    expect(index).toContain("seenByVisible: (line, seen) => suyuanLineReadByVisible(");
   });
 
   it("keeps the phone's inbox a page over the bot list, which only a line that opens a conversation closes", () => {

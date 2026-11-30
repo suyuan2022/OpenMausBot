@@ -964,7 +964,7 @@ export type ServerFrame =
   | { kind: "bot"; bot: WireBot; /** Only on a stream opened with `?frames=thread`: `bot.tasks` holds just the changed threads; keep the rest. */ tasksPartial?: true }
   | { kind: "group"; group: WireGroup }
   | { kind: "notify"; notification: NotificationLogEntry }
-  | { kind: "notifications.read"; threadId: string; ids: string[] }
+  | { kind: "notifications.read"; threadId: string; ids: string[] } | { kind: "inbox.changed" }
   | { kind: "group.deleted"; groupId: string }
   | { kind: "routine"; routine: Routine }
   | { kind: "routine.deleted"; routineId: string }

@@ -40,6 +40,10 @@ const lineSchema = z.object({
   text: z.string().max(NOTICE_TEXT_MAX), at: z.number(), seen: z.boolean().optional(), done: z.boolean().optional(),
   /** The conversation this result is news for: its next unread result replaces this line, so one job keeps one row. */
   job: id.optional(),
+  /** The chat message this line points at, when different from `id` (e.g. a routine report posted into a chat). */
+  messageId: id.optional(),
+  /** The background execution thread that produced this line, so reading either thread marks it seen. */
+  sourceThreadId: id.optional(),
   /** A message posted in a room: only a reply to it (or Done) answers it, not the person's other talk there. */
   untilReply: z.boolean().optional(),
 });
@@ -88,6 +92,10 @@ export interface PlaceInboxDeps {
   now?: () => number;
   /** suyuan fork: reading this conversation also reads a line from that background run (server/suyuan/inbox-read.ts). */
   readsWith?(lineThread: string, opened: string): boolean;
+  /** suyuan fork: whether a line counts as read given the messages currently visible in a conversation. */
+  seenByVisible?(line: Pick<Line, "id" | "kind" | "threadId" | "messageId" | "sourceThreadId" | "text" | "at">, seen: { threadId: string; messageIds: ReadonlySet<string>; atBottom?: boolean }): boolean;
+  /** suyuan fork: notifies connected devices whenever the inbox changes. */
+  changed?(): void;
 }
 
 
@@ -100,7 +108,7 @@ export function createPlaceInbox(deps: PlaceInboxDeps) {
   try {
     const parsed = fileSchema.safeParse(JSON.parse(readFileSync(file, "utf8")));
     // A hand-off result filed before hand-offs stopped filing lines (its job is the asking conversation, not its own) goes.
-    if (parsed.success) { lines = parsed.data.lines.filter((line) => !(line.kind === "result" && line.workingFor && line.job && line.job !== line.threadId)); seenAsks = new Set(parsed.data.seenAsks); }
+    if (parsed.success) { lines = parsed.data.lines.filter((line) => !(line.kind === "result" && line.workingFor && line.job && !line.job.startsWith("routine:") && line.job !== line.threadId)); seenAsks = new Set(parsed.data.seenAsks); }
     else console.warn(`place inbox: ${file} is not an inbox file; starting fresh`);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`place inbox: ${file} is unreadable; starting fresh`);
@@ -112,6 +120,7 @@ export function createPlaceInbox(deps: PlaceInboxDeps) {
     } catch (error) {
       console.warn(`place inbox: could not save ${file}: ${error instanceof Error ? error.message : String(error)}`);
     }
+    deps.changed?.();
   };
 
   const workingFor = (threadId: string): { botId: string; name: string } | undefined => {
@@ -196,7 +205,7 @@ export function createPlaceInbox(deps: PlaceInboxDeps) {
 
   /** The message a line points at: its own message, or the newest one in the conversation it came from, so a client
    * can put the person at it. */
-  const focusOf = (line: Line): string | undefined => line.kind === "message" ? line.id : store.messagesFor(line.threadId).at(-1)?.id;
+  const focusOf = (line: Line): string | undefined => line.kind === "message" ? line.id : line.messageId ?? store.messagesFor(line.threadId).at(-1)?.id;
 
   const lineRow = (line: Line): InboxRow => {
     const focus = focusOf(line);
@@ -255,7 +264,7 @@ export function createPlaceInbox(deps: PlaceInboxDeps) {
 
   /** A routine's report, the answer that sums up work handed out, or a failure of work nobody is watching gets a line; the
    * notification about it goes out as it is. */
-  function route(notification: Notification, how: { routine?: boolean; summary?: boolean } = {}): Notification {
+  function route(notification: Notification, how: { routine?: boolean; summary?: boolean; messageId?: string; routineId?: string; executionThreadId?: string } = {}): Notification {
     const { kind, botId, threadId } = notification;
     const result = (kind === "done" && (how.routine === true || how.summary === true)) || (kind === "delegation-settled" && how.summary === true);
     const notice = ASK_NOTIFICATIONS.has(kind) && kind !== "approval" && kind !== "question" && (how.routine === true || deps.handedBy(threadId) !== null);
@@ -263,17 +272,33 @@ export function createPlaceInbox(deps: PlaceInboxDeps) {
     if (bot) {
       const handed = workingFor(threadId);
       const guest = deps.guestOf(threadId);
+      const job = how.routineId ? `routine:${how.routineId}` : how.summary ? threadId : undefined;
       addLine({ id: crypto.randomUUID(), botId: bot.id, threadId, ...(notification.groupId ? { groupId: notification.groupId } : {}), kind: result ? "result" : "notice", from: bot.name.slice(0, 200),
-        ...(handed ? { workingFor: handed } : {}), ...(guest ? { guest } : {}), text: clip(notification.body || notification.title, NOTICE_TEXT_MAX), at: now(), ...(how.summary ? { job: threadId } : {}) });
+        ...(handed ? { workingFor: handed } : {}), ...(guest ? { guest } : {}), text: clip(notification.body || notification.title, NOTICE_TEXT_MAX), at: now(),
+        ...(job ? { job } : {}), ...(how.messageId ? { messageId: how.messageId } : {}), ...(how.executionThreadId ? { sourceThreadId: how.executionThreadId } : {}) });
     }
     return notification;
   }
 
   const unsubscribe = store.onChange((change: StoreChange) => {
-    if (change.type !== "thread.deleted") return;
-    const before = lines.length;
-    lines = lines.filter((line) => line.threadId !== change.threadId);
-    if (lines.length !== before) save();
+    if (change.type === "thread.deleted") {
+      const before = lines.length;
+      lines = lines.filter((line) => line.threadId !== change.threadId);
+      if (lines.length !== before) save();
+      return;
+    }
+    if (change.type === "message") {
+      const msg = change.message;
+      if (msg.role !== "user" || msg.peerAsk || msg.relayed || msg.via === "api") return;
+      let changed = false;
+      for (const line of lines) {
+        if (!line.seen && line.at <= msg.at && (line.threadId === change.threadId || line.sourceThreadId === change.threadId || deps.readsWith?.(line.threadId, change.threadId))) {
+          line.seen = true;
+          changed = true;
+        }
+      }
+      if (changed) save();
+    }
   });
 
   return {
@@ -313,8 +338,22 @@ export function createPlaceInbox(deps: PlaceInboxDeps) {
     /** The person opened this conversation: what waited there for them is read. */
     seen(auth: RequestAuth, threadId: string): void {
       let changed = false;
-      for (const line of lines) if (!line.seen && (line.threadId === threadId || deps.readsWith?.(line.threadId, threadId)) && lineFor(auth, line)) { line.seen = true; changed = true; }
+      for (const line of lines) if (!line.seen && (line.threadId === threadId || line.sourceThreadId === threadId || deps.readsWith?.(line.threadId, threadId)) && lineFor(auth, line)) { line.seen = true; changed = true; }
       if (changed) save();
+    },
+    /** suyuan fork: messages currently visible on screen in a conversation mark their inbox lines read. */
+    seenVisible(auth: RequestAuth, input: { threadId: string; messageIds?: readonly string[]; atBottom?: boolean }): number {
+      const messageIds = new Set(input.messageIds ?? []);
+      let changed = 0;
+      for (const line of lines) {
+        if (line.seen || !lineFor(auth, line)) continue;
+        const matched = deps.seenByVisible
+          ? deps.seenByVisible(line, { threadId: input.threadId, messageIds, atBottom: input.atBottom })
+          : line.threadId === input.threadId || line.sourceThreadId === input.threadId || Boolean(deps.readsWith?.(line.threadId, input.threadId));
+        if (matched) { line.seen = true; changed++; }
+      }
+      if (changed) save();
+      return changed;
     },
     stop: unsubscribe,
   };

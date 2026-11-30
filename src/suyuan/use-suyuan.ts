@@ -10,6 +10,8 @@ import { chatAlone } from "./chat-alone";
 import { notePhoneHome } from "./hero-pins";
 import { noteHomes, noteThreadsShown } from "./home";
 import { inboxCatchUpKey, useInboxCatchUp } from "./inbox-unread";
+import { useInboxVisibleSeen } from "./inbox-seen";
+import { installInboxSwipe } from "./inbox-swipe";
 import { liftFrame, noteApp, noteAppGone } from "./last-frame";
 import { openAtLatest, shownChat } from "./open-at-latest";
 import { noteUnreadLine } from "./quiet-english";
@@ -47,7 +49,10 @@ export function useSuyuan(state: AppState, dispatch: (action: Action) => void): 
   useWebPush(state, dispatch);
   const loaded = state.hydrated === true;
   useInboxCatchUp(inboxCatchUpKey(state), loaded);
-  const alone = chatAlone(state, { inboxOpen: useInboxPanel().open, roomOpen: useRoomPanel() !== null });
+  const inboxOpen = useInboxPanel().open;
+  const backLabel = t("app.openBotList");
+  useInboxVisibleSeen(state, { inboxOpen, backLabel });
+  const alone = chatAlone(state, { inboxOpen, roomOpen: useRoomPanel() !== null });
   // A layout effect runs inside React's commit, before the cover's watcher hears that #root changed.
   const thread = shown?.threadId ?? null;
   useLayoutEffect(() => noteApp(loaded, alone, thread), [loaded, alone, thread]);
@@ -58,12 +63,12 @@ export function useSuyuan(state: AppState, dispatch: (action: Action) => void): 
     return () => clearTimeout(timer);
   }, [loaded]);
   useEffect(() => installSwipeBack(), []);
+  useEffect(() => installInboxSwipe(), []);
   useEffect(() => installNoZoom(), []);
   useEffect(() => installKeyboardFit(), []);
   useEffect(() => installPreviewZoom(), []);
   useEffect(() => installTablePlate(), []);
   useEffect(() => installTileMenu(), []);
   useEffect(() => installSteadyImages(), []);
-  const backLabel = t("app.openBotList");
   useEffect(() => hideBackButton(backLabel), [backLabel]);
 }

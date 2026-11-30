@@ -23,7 +23,7 @@
 | 停轮、中文喊停与切模型 | 喊停不连坐队友；中文停手口令防抢答；派活单次指定 `model_selection` | `server/suyuan/stop-turn-only.ts`、`chinese-stop.ts`、`handoff-model.ts` | 仅自用 |
 | Chief 只读队友对话 | Chief（荔枝）用 `team_threads` / `team_thread_read` 只读队友进展 | `server/suyuan/chief-read-*.ts`、`thread-facts.ts` | 仅自用 |
 | 瘦身版「一个 bot 一个家」 | 保持 1 bot 1 家门面与未读逻辑，且零改动 `Sidebar.tsx` / `ChatView.tsx` | `server/suyuan/home.ts`、`src/suyuan/home.ts` | 仅自用 |
-| 精简收件箱（Inbox） | 只留待处理与未读、后台任务随主对话已读、手机整屏独立页、补中文空态 | `src/suyuan/inbox-unread.ts`、`server/suyuan/inbox-read.ts`、`src/suyuan/phone-inbox.ts` | 仅自用 |
+| 精简收件箱（Inbox） | 只留待处理与未读、按屏幕露出即时标已读（不依赖主对话红点）、同定时任务新汇报顶旧、多设备广播同步、手机左滑单条标完成、后台任务双向已读、手机整屏独立页、补中文空态 | `src/suyuan/inbox-unread.ts`、`src/suyuan/inbox-seen.ts`、`src/suyuan/inbox-swipe.ts`、`server/suyuan/inbox-read.ts`、`src/suyuan/phone-inbox.ts` | 仅自用 |
 | 手机排版与表格稳定 | 宽排气泡、表格稳定与独立整宽卡片、防撑宽、未读分割线即时标记；往上翻时上方图片加载变高不再把画面挤走（11-26） | `src/suyuan/wide-replies.css`、`steady-tables.css`、`table-plate.ts`、`divider-seen.ts`、`steady-images.ts` | `steady-tables` 候选提 PR |
 | 手机手势与控件开关 | 键盘贴合、右滑返回（11-26 放宽：左边 44 像素内起手、斜 60° 内都算）、禁整页缩放、默认隐藏语音钮与任务步骤卡片（可开） | `src/suyuan/keyboard-fit.*`、`swipe-back.ts`、`no-zoom.*`、`voice-button.ts`、`skill-burger.*` | 仅自用 |
 | 手机列表（11-25 他点名要回） | 置顶和主控并排成方块、长按出菜单；按最新消息排（含行上显示的另开对话）；时间写昨天/星期/日期；干活不挂点、只剩未读绿点；行尾不挂模型标识 | `src/suyuan/hero-pins.ts`、`HeroTiles.tsx`、`list-order.ts`、`list-clock.ts`、`quiet-dots.ts`、`quiet-rows.css`、`tile-menu.ts`、`scripts/suyuan/vite-list-clock.ts` | 仅自用 |
@@ -61,6 +61,7 @@
 - `[2026-11-25]` **手机列表与简洁聊天恢复项**：置顶并排、按最新排、日期时间、圆点、英文过程句、中文加粗、三个点、群聊胶囊、侧滑放宽（11-26 测试版他试过说好用）；`.70` 已上线，待日常使用确认。
 - `[2026-11-25]` **Gemini 思考过滤与 502 重试**：上线后看 Antigravity 机器人的回复不再夹英文思考、偶发 502 先自动重试。
 - `[2026-11-27]` **补发历史不带旧图**：上线后看 bot 新开会话时不再把旧图当成他刚发的，回复底下不再挂他自己发过的图。
+- `[2026-11-30]` **收件箱看到即清与多设备同步**：点进无红点的定时汇报对话或划到对应消息即清、同定时任务新汇报顶旧、手机与桌面同步清零；待部署后真机确认。
 
 ## 近期要做
 

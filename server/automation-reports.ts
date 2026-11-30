@@ -115,7 +115,7 @@ export interface AutomationReportDeps {
   busy(botId: string, threadId: string): boolean;
   /** After a line this conversation's session did not write: it reaches the next turn. The chat is marked unread here. */
   wrote(bot: BotRecord, threadId: string): void;
-  notify(kind: "done" | "question", bot: BotRecord, threadId: string, detail: string): void;
+  notify(kind: "done" | "question", bot: BotRecord, threadId: string, detail: string, meta?: { messageId?: string; routineId?: string; executionThreadId?: string }): void;
   /** A run that delivers to the brief completed: its answer is the brief's to read. */
   brief?(run: RoutineRun, turnId?: string): void;
   /** The language a line in this conversation is written in (server/server-lines.ts); absent, English. */
@@ -284,7 +284,7 @@ export function createAutomationReports(deps: AutomationReportDeps) {
     if (reply.question !== undefined || routineRunNeedsReview(run)) store.patchTask(target.bot.id, target.threadId, { unread: true });
     if (!recovered) {
       const summary = reply.question ?? (reply.text || (files[0] && "name" in files[0] && files[0].name) || "Attachment");
-      deps.notify(reply.question ? "question" : "done", target.bot, target.threadId, `${run.routineName}: ${summary}`);
+      deps.notify(reply.question ? "question" : "done", target.bot, target.threadId, `${run.routineName}: ${summary}`, { messageId: posted.id, routineId: run.routineId, ...(run.threadId ? { executionThreadId: run.threadId } : {}) });
     }
     return true;
   };
@@ -410,7 +410,7 @@ export function createAutomationReports(deps: AutomationReportDeps) {
         if (noted.quiet) {
           if (!intermediate) deps.routines()?.noteReport(run.id, { state: "quiet" });
         } else if (bot) {
-          deps.notify("done", bot, run.threadId!, noted.text || (attachments[0] && "name" in attachments[0] && attachments[0].name) || "Attachment");
+          deps.notify("done", bot, run.threadId!, noted.text || (attachments[0] && "name" in attachments[0] && attachments[0].name) || "Attachment", { ...(source ? { messageId: source.id } : {}), routineId: run.routineId, executionThreadId: run.threadId! });
         }
       }
     },

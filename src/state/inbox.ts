@@ -109,6 +109,18 @@ export function readInboxRow(row: Pick<InboxRow, "id" | "unread">): void {
   void mark(row.id, "read", { unread: true });
 }
 
+/** suyuan fork: reports messages currently visible in a conversation so matching inbox lines clear everywhere. */
+export async function markVisibleInboxSeen(input: { threadId: string; messageIds: string[]; atBottom?: boolean }): Promise<void> {
+  if (support.get() === "no") return;
+  const seq = ++sent;
+  const view = await api<InboxView>("/api/inbox/seen", {
+    method: "POST",
+    background: true,
+    body: JSON.stringify(input),
+  }).catch(() => null);
+  if (view && Array.isArray(view.rows)) show(seq, view);
+}
+
 const marking = store(false);
 export const useInboxMarkingAll = (): boolean => useSyncExternalStore(marking.subscribe, marking.get, marking.get);
 

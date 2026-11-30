@@ -414,6 +414,14 @@ export function createTeamMessages(deps: TeamMessagesDeps) {
       const me = sessionPerson(auth);
       if (me) inbox.seen(me.key, threadId);
     },
+    /** suyuan fork: messages visible on screen in a conversation mark matching inbox lines seen. */
+    seenVisible(auth: RequestAuth, input: { threadId: string; messageIds?: readonly string[]; atBottom?: boolean }): number | null {
+      if (!team && deps.place) return deps.place.seenVisible(auth, input);
+      const me = sessionPerson(auth);
+      if (!team || !me) return null;
+      inbox.seen(me.key, input.threadId);
+      return 0;
+    },
     /** The person opened the app: on their first arrival of the day, their inbox opens when something waits there. */
     arrived(auth: RequestAuth): PresenceAnswer {
       const me = sessionPerson(auth);
@@ -425,7 +433,7 @@ export function createTeamMessages(deps: TeamMessagesDeps) {
       return waiting ? { returned: false, open: { botId: waiting.botId, threadId: waiting.threadId } } : { returned: false };
     },
     /** A notification about to go out: an ask, a failure or a routine's report routed to a person reaches their inbox. */
-    route(notification: Notification, how: { routine?: boolean; summary?: boolean } = {}): Notification | null {
+    route(notification: Notification, how: { routine?: boolean; summary?: boolean; messageId?: string; routineId?: string; executionThreadId?: string } = {}): Notification | null {
       return !team && deps.place ? deps.place.route(notification, how) : inbox.route(notification, how);
     },
     stop(): void {

@@ -158,7 +158,7 @@ describe("the inbox panel", () => {
 describe("the inbox panel on the suyuan fork", () => {
   const listed = () => [...document.querySelectorAll<HTMLElement>("[data-inbox-list] [data-inbox-row]")].map((row) => row.dataset.inboxRow);
 
-  it("lists what waits on the person and what is unread: news already read is gone, a line read here stays until the panel closes", async () => {
+  it("lists what waits on the person and what is unread: news already read is gone, and a line read here leaves on returning to the list", async () => {
     shown(inboxView([approvalRow, questionRow, messageRow, { ...reportRow, unread: false }, settledRow]));
     openInbox();
     await mount(createElement(InboxPanel));
@@ -168,13 +168,9 @@ describe("the inbox panel on the suyuan fork", () => {
     await click(`[data-inbox-row="${messageRow.id}"] button`);
     expect(server.calls).toContainEqual({ path: `/api/inbox/${messageRow.id}/read`, method: "POST" });
     expect(currentInbox()!.rows.find((row) => row.id === messageRow.id)!.unread).toBe(false);
+    expect(document.querySelector(`[data-inbox-reading="${messageRow.id}"]`), "stays open while reading").not.toBeNull();
     await click('[aria-label="Back to the list"]');
-    expect(listed(), "a line read here stays while the panel is open").toEqual([approvalRow.id, questionRow.id, messageRow.id]);
-    expect(document.querySelector(`[data-inbox-row="${messageRow.id}"]`)!.hasAttribute("data-unread")).toBe(false);
-    act(() => root.unmount());
-    root = createRoot(document.body.appendChild(document.createElement("div")));
-    await mount(createElement(InboxPanel));
-    expect(listed(), "it is gone the next time the inbox opens").toEqual([approvalRow.id, questionRow.id]);
+    expect(listed(), "leaving the reading view clears the read news immediately").toEqual([approvalRow.id, questionRow.id]);
   });
 
   it("shows no Finished section, even with a finished conversation the person has read", async () => {

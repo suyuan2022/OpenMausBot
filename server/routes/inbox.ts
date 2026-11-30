@@ -12,12 +12,14 @@ export interface InboxRouteDeps {
   markRead(auth: RequestAuth, id: string): boolean;
   /** Every line of this viewer's inbox read, asks included but none answered; null for someone on a team without one. */
   markAllRead(auth: RequestAuth): number | null;
+  /** suyuan fork: marks lines whose messages are visible on screen read; null for someone on a team without an inbox. */
+  seenVisible?(auth: RequestAuth, input: { threadId: string; messageIds?: readonly string[]; atBottom?: boolean }): number | null;
 }
 
-/** GET /api/inbox: this viewer's inbox as its panel lists it. GET /api/inbox/count: how many of its lines wait on them. POST /api/inbox/read-all: all of its lines read, and POST /api/inbox/<line>/read and /done: one of its
+/** GET /api/inbox: this viewer's inbox as its panel lists it. GET /api/inbox/count: how many of its lines wait on them. POST /api/inbox/read-all: all of its lines read, POST /api/inbox/seen: lines visible on screen read, and POST /api/inbox/<line>/read and /done: one of its
  * lines read, or news they need nothing more from; each answers with the inbox as it lists them now. */
 export function createInboxRoutes(deps: InboxRouteDeps): RouteHandler {
-  return async ({ res, path, method, auth, json }) => {
+  return async ({ req, res, path, method, auth, json, readBody }) => {
     if (path === "/api/inbox") {
       if (method !== "GET") return json(res, 405, { error: "method not allowed" });
       const view = deps.view(auth);
@@ -31,6 +33,17 @@ export function createInboxRoutes(deps: InboxRouteDeps): RouteHandler {
     if (path === "/api/inbox/read-all") {
       if (method !== "POST") return json(res, 405, { error: "method not allowed" });
       if (deps.markAllRead(auth) === null) return json(res, 404, { ...userError("serverError.inbox.missing") });
+      const view = deps.view(auth);
+      return view ? json(res, 200, view) : json(res, 404, { ...userError("serverError.inbox.missing") });
+    }
+    if (path === "/api/inbox/seen") {
+      if (method !== "POST") return json(res, 405, { error: "method not allowed" });
+      const body = await readBody(req).catch(() => null);
+      const threadId = typeof body?.threadId === "string" && body.threadId.trim() ? body.threadId.trim() : null;
+      if (!threadId) return json(res, 400, { error: "threadId is required" });
+      const messageIds = Array.isArray(body?.messageIds) ? body.messageIds.filter((id: unknown): id is string => typeof id === "string" && id.length > 0).slice(0, 200) : [];
+      const atBottom = body?.atBottom === true;
+      if (deps.seenVisible && deps.seenVisible(auth, { threadId, messageIds, atBottom }) === null) return json(res, 404, { ...userError("serverError.inbox.missing") });
       const view = deps.view(auth);
       return view ? json(res, 200, view) : json(res, 404, { ...userError("serverError.inbox.missing") });
     }
