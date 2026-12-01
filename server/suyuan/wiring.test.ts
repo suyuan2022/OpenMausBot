@@ -290,8 +290,11 @@ describe("suyuan-v2 thin-fork wiring", () => {
     const row = source("src/components/SidebarInboxRow.tsx");
     expect(row).toContain("const phone = useMediaQuery(PHONE_LAYOUT);");
     expect(row).toContain("else { openInbox(); if (!phone) onOpened?.(); }");
+    expect(row).toContain('import { PhoneInboxButton } from "@/suyuan/PhoneInboxButton";');
+    expect(row).toContain("if ((phone || large) && !icons) return <PhoneInboxButton phone={phone} count={count} label={label} open={open} onToggle={toggle} />;");
     // Sidebar.tsx is untouched: it still hands the row its close, which the row no longer calls on a phone.
     expect(source("src/components/Sidebar.tsx")).toContain("onOpened={phone ? onClose : undefined} />");
+    expect(source("src/components/Sidebar.tsx")).toContain("data-sidebar-top-buttons");
     expect(source("src/hooks/use-bot-list-drawer.ts")).toContain('const KEEPS_LIST_OPEN = "[data-team-side], [data-sidebar-inbox], [data-inbox-panel]";');
     const app = source("src/App.tsx");
     expect(app).toContain('import { useCloseBotDrawer } from "@/suyuan/phone-inbox";');
@@ -306,6 +309,55 @@ describe("suyuan-v2 thin-fork wiring", () => {
     expect(active).toContain("onOpened={phone ? leavePhoneInbox : closeInbox} />");
     expect(active).toContain("onJump={(entry) => { dispatch(attentionJumpAction(entry)); if (phone) leavePhoneInbox(); }} />");
     expect(source("src/locales/zh.json")).toContain('"inbox.emptyHint": "当机器人需要你确认、向你提问或完成任务时，会显示在这里。"');
+  });
+
+  it("packs the main port's bundle and JSON, and leaves the phone tunnel's gzip to upstream", () => {
+    const index = source("server/index.ts");
+    expect(index).toContain('import { compressMainReplies } from "./suyuan/http-compress.ts";');
+    expect(index).toContain("const server = createServer(IDLE_HTTP_SERVER, compressMainReplies(handleRequest));");
+    expect(index).toContain("tunnelListener = createServer(IDLE_HTTP_SERVER, gzipTunnelReplies(handleRequest));");
+    const http = source("server/harness/http.ts");
+    expect(http).toContain('import { sendMainJson } from "../suyuan/http-compress.ts";');
+    expect(http).toContain("if (sendTunnelJson(res, status, headers, data) || sendMainJson(res, status, headers, data)) return;");
+    const files = source("server/static-files.ts");
+    expect(files).toContain('import { sendStaticFile } from "./suyuan/http-compress.ts";');
+    expect(files).toContain('...(cache ? { "cache-control": cache } : {}) }, safe.startsWith("/assets/"));');
+    expect(files).toContain('sendStaticFile(res, join(staticDir, "index.html"), { "content-type": "text/html", "cache-control": "no-cache", ...PAGE_HEADERS }, false);');
+    expect(files).not.toContain("readFileSync");
+    // The tunnel's own file stays as upstream ships it, equal to the companion's copy.
+    expect(source("server/harness/tunnel-gzip.ts")).not.toContain("suyuan");
+  });
+
+  it("draws a streaming reply's Chinese as it arrives, masked as the saved message will be, and fetches no screen ahead", () => {
+    const liveReply = source("src/state/live-reply.ts");
+    expect(liveReply).toContain('import { liveCut } from "@/suyuan/live-stream-cut";');
+    expect(liveReply).toContain("const end = item.done ? item.text.length : liveCut(item.text);");
+    // The cut text still passes upstream's mask, and each word still draws as upstream draws it (GroupView.render-count).
+    expect(liveReply).toContain('return isClientCancellation(text) ? "" : redactSecretsInText(text);');
+    expect(liveReply).toContain("for (const listener of Array.from(listeners.get(threadId) ?? [])) listener();");
+    // live-stream-cut.ts holds a URL's password by the characters this pattern masks.
+    expect(source("shared/redact.ts")).toContain("const URL_USERINFO = /([a-z][a-z0-9+.-]{0,31}:\\/\\/[^\\s/:@'\"]+:)([^\\s/@'\"«»]+)(@)/gi;");
+    const app = source("src/App.tsx");
+    expect(app).toContain('import { preloadScreensForSuyuan } from "@/suyuan/preload-screens";');
+    expect(app).toContain("useEffect(() => preloadScreensForSuyuan(), []);");
+    expect(app).not.toMatch(/\bpreloadScreens\(/);
+    // Upstream's own background fetch stays whole for the device that asks for it.
+    expect(source("src/components/lazy-screens.tsx")).toContain("export function preloadScreens(hostname = location.hostname): () => void {");
+    // MentionTextarea delegates cached layout & scroll sync to src/suyuan/ so typing avoids per-keystroke reflows.
+    const textarea = source("src/components/MentionTextarea.tsx");
+    expect(textarea).toContain('import { useMentionTextareaSync } from "@/suyuan/mention-textarea-sync";');
+    expect(textarea).toContain("const { mirrorRef, syncScroll } = useMentionTextareaSync(inputRef, props.value, props.className);");
+  });
+
+  it("keeps the bundle's hashed files on the device through the push worker, which answers nothing else", () => {
+    const worker = source("public/suyuan-push-sw.js");
+    expect(worker).toContain('if (url.origin !== self.location.origin || !url.pathname.startsWith("/assets/")) return;');
+    expect(worker).toContain('if (request.method !== "GET") return;');
+    expect(worker.match(/respondWith\(/g)).toHaveLength(1);
+    for (const kept of ['addEventListener("install"', 'addEventListener("activate"', 'addEventListener("push"', 'addEventListener("notificationclick"']) expect(worker).toContain(kept);
+    expect(source("src/suyuan/web-push.ts")).toContain('const WORKER = "/suyuan-push-sw.js";');
+    // Those files are immutable because the server says so for every path under /assets/.
+    expect(source("server/static-files.ts")).toContain('safe.startsWith("/assets/") ? "public, max-age=31536000, immutable" : null;');
   });
 
   it("loads every CSS overlay from the one frontend hook", () => {
@@ -363,5 +415,13 @@ describe("suyuan-v2 thin-fork wiring", () => {
     expect(presence).toContain('<span className="turn-phrase turn-phrase-quiet relative grid min-w-0" title={hover}');
     expect(presence).toContain("data-turn-status");
     expect(presence).toContain('className={cn("turn-now-chevron", open && "rotate-180")}');
+  });
+
+  it("wires Tongyi Tingwu realtime voice-to-text and Feishu-style hold-to-talk composer control", () => {
+    expect(source("server/index.ts")).toContain("const upgrades = createUpgrades(); suyuanUpgrades(upgrades);");
+    expect(source("server/suyuan/register.ts")).toContain("createTingwuAsrRoutes");
+    const composer = source("src/components/Composer.tsx");
+    expect(composer).toContain('import { FeishuVoiceControl } from "@/suyuan/FeishuVoice";');
+    expect(composer).toContain("<FeishuVoiceControl");
   });
 });

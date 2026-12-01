@@ -47,7 +47,7 @@ import { escapeAttribute } from "../src/lib/composer-attachments.ts";
 import { signInCardResumePrompt, signInCardWaits, signInOutcome } from "../shared/sign-in-request.ts"; import { createHandoffRequests } from "./host/handoff-requests.ts";
 
 import { createRoomTurnLevels } from "./room-turn-level.ts";
-import { createSignInSettle } from "./host/sign-in-settle.ts"; import { createNoTerminal } from "./host/no-terminal.ts"; import { createPlaceMoves, type ComputerSelection } from "./host/place-move.ts"; import { createPersonLanguages, THIS_COMPUTER } from "./host/person-languages.ts"; import "./server-line-packs.ts"; import { conversationLanguage, serverLine, setConversationLanguage } from "./server-lines.ts"; import { suyuanFrame } from "./suyuan/register.ts"; import { webPushFor } from "./suyuan/web-push.ts"; import { autoPinPatch, screenMcpNames, screenMcpWording, withoutAutoBrowserPin } from "./suyuan/screen-mcp.ts"; import { watchConfigFile } from "./suyuan/config-reload-host.ts"; import { qualifyBareCodexModel } from "./suyuan/codex-official-alias.ts"; import { deliverPlainReminder } from "./suyuan/plain-reminder.ts"; import { takeRunWith, type RunWithDeps } from "./suyuan/run-with.ts"; import { commandChecks } from "./suyuan/check-first.ts"; import { homeThread, isHome } from "./suyuan/home.ts"; import { lineReadByVisible as suyuanLineReadByVisible, readsWith as suyuanReadsWith } from "./suyuan/inbox-read.ts"; import { applyThreadModelPlan, handoffModelNote, prepareTargetThreadModel, revertThreadModelPlan, validateHandoffModel, type ThreadModelPlan } from "./suyuan/handoff-model.ts"; import type { StopScope } from "./suyuan/stop-turn-only.ts";
+import { createSignInSettle } from "./host/sign-in-settle.ts"; import { createNoTerminal } from "./host/no-terminal.ts"; import { createPlaceMoves, type ComputerSelection } from "./host/place-move.ts"; import { createPersonLanguages, THIS_COMPUTER } from "./host/person-languages.ts"; import "./server-line-packs.ts"; import { conversationLanguage, serverLine, setConversationLanguage } from "./server-lines.ts"; import { suyuanFrame, suyuanUpgrades } from "./suyuan/register.ts"; import { webPushFor } from "./suyuan/web-push.ts"; import { autoPinPatch, screenMcpNames, screenMcpWording, withoutAutoBrowserPin } from "./suyuan/screen-mcp.ts"; import { watchConfigFile } from "./suyuan/config-reload-host.ts"; import { qualifyBareCodexModel } from "./suyuan/codex-official-alias.ts"; import { deliverPlainReminder } from "./suyuan/plain-reminder.ts"; import { takeRunWith, type RunWithDeps } from "./suyuan/run-with.ts"; import { commandChecks } from "./suyuan/check-first.ts"; import { homeThread, isHome } from "./suyuan/home.ts"; import { lineReadByVisible as suyuanLineReadByVisible, readsWith as suyuanReadsWith } from "./suyuan/inbox-read.ts"; import { applyThreadModelPlan, handoffModelNote, prepareTargetThreadModel, revertThreadModelPlan, validateHandoffModel, type ThreadModelPlan } from "./suyuan/handoff-model.ts"; import type { StopScope } from "./suyuan/stop-turn-only.ts";
 import { RoomMemberLock } from "./room-member-lock.ts";
 import { approvalHeldNote, approvalHeldReason, approvalModeForOrigin, autoVerdict, deliverFullAccessApproval, undeliveredApprovalTool } from "./auto-approve.ts"; import { readsOwnFiles } from "./own-file-reads.ts";
 import { bindSafetyFloor, denyAtSafetyFloor, heldAtSafetyFloor, safetyFloorOn } from "./safety-floor-gate.ts";
@@ -239,7 +239,7 @@ import { forgetNotificationReader, liveAppRows, openCardRows, readMessageText, r
 import { briefCrossingLabel, claimRecallCrossings, recallCrossingLabel } from "./recall-disclosure.ts";
 import { parseSince, parseUntil, recentWork, recentWorkPrompt, turnOutcomeLine } from "./recent-work.ts";
 import { createChiefNotices } from "./host/chief-notices.ts"; import { sessionHolds } from "./routine-recovery.ts"; import { dismissLeftoverPeerCards } from "./host/leftover-peer-cards.ts";
-import { createHandoffTicks } from "./handoff-ticks.ts"; import { IDLE_HTTP_SERVER } from "./due-timer.ts";
+import { createHandoffTicks } from "./handoff-ticks.ts"; import { IDLE_HTTP_SERVER } from "./due-timer.ts"; import { compressMainReplies } from "./suyuan/http-compress.ts"; // suyuan fork
 
 const SESSION_READ_MAX_CHARS = 8_000;
 import { personOf, promptWithReply, replyTargetIn, speakerOf, transcriptText, type PersonName, type ReplyTarget } from "./replies.ts";
@@ -4584,7 +4584,7 @@ function audienceChanged(): void {
   }
 }
 // Before any revocation callback: Cloud boot can revoke sessions before routes are registered.
-const upgrades = createUpgrades();
+const upgrades = createUpgrades(); suyuanUpgrades(upgrades);
 const phoneScreen = createPhoneScreenRoutes({ upgrades, hold: phoneHold, enabled: usbPhoneTakeoverOn, live: (auth) => auth.kind === "loopback" || sessions.isLive(auth.session.id), dataDir: DATA_DIR });
 const desktopViewer = createDesktopViewer({
   upgrades,
@@ -15063,7 +15063,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
   }
 };
 
-const server = createServer(IDLE_HTTP_SERVER, handleRequest);
+const server = createServer(IDLE_HTTP_SERVER, compressMainReplies(handleRequest));
 upgrades.attach(server, handleRequest);
 
 moveFreeze.hold(() => calendarCalls.start(), () => calendarCalls.stop());

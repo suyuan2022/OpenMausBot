@@ -28,7 +28,7 @@ import { anySidePanel, botPanelFloats, panelsMovingSidebar, sidebarFoldsForPanel
 import { preloadConnectedApps } from "@/lib/connected-apps";
 import {
   ActivityPanel, AnnouncementsPage, BotSettingsDialog, CloudAddDialog, ComputerPanel, FilesView, InboxPanel, InspectorPanel, KeyboardShortcutsModal, LocalVmWorkspace,
-  PluginsPanel, preloadScreens, PublishedAppsPage, RemoteAgentSettingsPanel, SkillBurgersPage, RemoteDesktopPanel, RoomPanel, SettingsModal, TeamFilesPage, TeamMapPage, TriggersPage,
+  PluginsPanel, PublishedAppsPage, RemoteAgentSettingsPanel, SkillBurgersPage, RemoteDesktopPanel, RoomPanel, SettingsModal, TeamFilesPage, TeamMapPage, TriggersPage,
 } from "@/components/lazy-screens";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { useRoomPanelShown } from "@/lib/room-panel";
@@ -91,7 +91,7 @@ import { PairPage } from "./pair/PairPage";
 import { WebPanelPage } from "@/components/WebPanelPage";
 import { AppPreviewPanel } from "@/components/published-apps/AppPreviewPanel";
 import { useSuyuan } from "@/suyuan/use-suyuan"; import { useCloseBotDrawer } from "@/suyuan/phone-inbox"; // suyuan fork
-import { threadsShownNow } from "@/suyuan/home";
+import { threadsShownNow } from "@/suyuan/home"; import { preloadScreensForSuyuan } from "@/suyuan/preload-screens";
 import { FilePreviewPanel } from "@/components/FilePreviewPanel";
 import { refreshPublishedApps } from "@/lib/own-published-apps";
 import { serverFetch } from "@/lib/relay-server";
@@ -269,7 +269,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   }, [state.connected]);
   useUsageSnapshot();
 
-  useEffect(() => preloadScreens(), []);
+  useEffect(() => preloadScreensForSuyuan(), []); // suyuan fork: each screen loads when it opens
 
   useEffect(() => {
     if (state.activeView === "routines" && previousViewRef.current !== "routines") {

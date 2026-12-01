@@ -15,7 +15,8 @@
   [data-message-row].items-start:has([data-chat-bubble="simple"]) {
     --suyuan-tray: 32px;
   }
-  [data-message-row].items-start:has([data-chat-bubble="simple"]) :has(> [data-testid="message-actions"]) {
+  [data-message-row].items-start:has([data-chat-bubble="simple"]) > div:has(> [data-testid="message-actions"]),
+  [data-message-row].items-start:has([data-chat-bubble="simple"]) [data-reply-blocks] > div:has(> [data-testid="message-actions"]) {
     position: relative;
   }
   /* Its height follows its buttons, 30px each: two most of the time, three while reading aloud or showing the raw

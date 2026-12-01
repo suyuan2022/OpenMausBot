@@ -8,6 +8,7 @@ import type { RuntimeEvent } from "../../shared/runtime-events";
 import { isClientCancellation } from "../../shared/client-cancel";
 import { redactSecretsInText } from "../../shared/redact";
 import { isPureLeakedSystemHarnessMessage } from "../../shared/system-message-guard";
+import { liveCut } from "@/suyuan/live-stream-cut"; // suyuan fork
 import { endsShown, quietLive } from "@/suyuan/quiet-english"; // suyuan fork
 import type { Message } from "@/state/store";
 
@@ -181,7 +182,7 @@ export function isLiveReply(message: Pick<Message, "id">): boolean {
 
 /** What a streaming item shows. The last word waits for the space after it, so a secret is masked whole or not shown. */
 export function liveReplyText(item: Pick<LiveReplyItem, "text" | "done">): string {
-  const end = item.done ? item.text.length : Math.max(item.text.lastIndexOf(" "), item.text.lastIndexOf("\n")) + 1;
+  const end = item.done ? item.text.length : liveCut(item.text); // suyuan fork: Chinese has no spaces to wait for
   const text = item.text.slice(0, end);
   return isClientCancellation(text) ? "" : redactSecretsInText(text);
 }

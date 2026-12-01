@@ -1,26 +1,15 @@
-/* suyuan fork (11-26): two things he circled on the phone and asked to take away ("这两个玩意给我去掉然后上线").
-   The card over the top of a chat, 「之前的消息」 with 前往来源 and 关闭 (UnreadContextCard.tsx): upstream brings back his
-   line from above the unread divider when a chat opens below it, and this fork opens every chat at its newest message
-   (open-at-latest.ts), so the card came up on most opens. Gone everywhere.
-   The ring beside the send button (ComposerContextMenu.tsx): how full the bot's context is, opening 压缩上下文 and
-   重新开始; on the phone it read as a spinner. Gone on touch phones, where 重新开始 stays in the chat's 「…」 menu and the
-   engines compact on their own; a computer keeps it. wiring.test.ts pins both markers. */
-[data-unread-context-card] {
+/* suyuan fork (11-26, 12-01): three UI clutter items hidden across phone & desktop.
+   1. 「之前的消息」 card over top of a chat (UnreadContextCard.tsx).
+   2. Compaction & 「开个新对话」 cards (DigestChip.tsx) — compaction itself continues normally.
+   3. Context usage gauge beside the composer send button (ComposerContextMenu.tsx) — hidden everywhere per 12-01 feedback.
+   wiring.test.ts pins these markers. */
+[data-unread-context-card],
+[data-composer-context] {
   display: none !important;
 }
 
-/* The compaction cards (DigestChip.tsx): 「对话已压缩成摘要」 when an engine compacts on its own (Claude at
-   OMB_CLAUDE_AUTOCOMPACT), the summary card when the server folds a conversation, and 「开个新对话可以省 token」 under
-   them. He kept them out of the chat before the v2 rebuild (FORK.md, skipped from upstream) and on 11-26 they came back:
-   the compaction itself goes on as it did, only the cards are gone. */
 [data-testid="engine-compaction-chip"],
 [data-testid="compaction-chip"],
 [data-testid="new-chat-hint"] {
   display: none !important;
-}
-
-@media (hover: none) and (pointer: coarse) and (max-width: 767px) {
-  [data-composer-context] {
-    display: none !important;
-  }
 }

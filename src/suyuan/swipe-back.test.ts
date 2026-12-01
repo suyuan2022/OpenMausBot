@@ -112,6 +112,37 @@ describe("swipe back", () => {
     expect(opened).toBe(0);
     expect(drawer().style.translate).toBe("");
   });
+
+  it("registers no non-passive touch listeners while idle and detaches touchmove when a gesture ends or turns vertical", () => {
+    stop();
+    const addSpy = vi.spyOn(document, "addEventListener");
+    const removeSpy = vi.spyOn(document, "removeEventListener");
+    stop = installSwipeBack();
+
+    const nonPassive = addSpy.mock.calls.filter(([type, , opts]) =>
+      (type === "touchstart" || type === "touchmove") && typeof opts === "object" && opts !== null && opts.passive === false,
+    );
+    expect(nonPassive).toEqual([]);
+    expect(addSpy.mock.calls.filter(([type]) => type === "touchmove")).toEqual([]);
+
+    touch("touchstart", 8, 400, 0);
+    expect(addSpy.mock.calls.some(([type, , opts]) => type === "touchmove" && typeof opts === "object" && opts !== null && opts.passive === false)).toBe(true);
+    touch("touchmove", 10, 430, 16);
+    expect(removeSpy.mock.calls.some(([type]) => type === "touchmove")).toBe(true);
+  });
+
+  it("resets drawer translation when a second finger lands mid-swipe", async () => {
+    touch("touchstart", 8, 400, 0);
+    touch("touchmove", 80, 400, 16);
+    expect(drawer().style.translate).toBe("calc(-100% + 72px) 0");
+    const multi = new Event("touchstart", { bubbles: true, cancelable: true }) as TouchEvent;
+    Object.defineProperty(multi, "touches", { value: [{ clientX: 80, clientY: 400 }, { clientX: 200, clientY: 420 }] });
+    document.dispatchEvent(multi);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(drawer().style.translate).toBe("");
+    expect(drawer().style.transition).toBe("");
+    expect(opened).toBe(0);
+  });
 });
 
 describe("the back button", () => {

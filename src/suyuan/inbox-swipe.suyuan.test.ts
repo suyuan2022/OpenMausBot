@@ -110,4 +110,38 @@ describe("inbox row swipe-left to mark done", () => {
       stop();
     }
   });
+
+  it("registers no non-passive touch listeners while idle and detaches touchmove after vertical scroll or release", () => {
+    const addSpy = vi.spyOn(document, "addEventListener");
+    const removeSpy = vi.spyOn(document, "removeEventListener");
+    const list = document.createElement("div");
+    list.setAttribute("data-inbox-list", "");
+    const row = document.createElement("div");
+    row.setAttribute("data-inbox-row", "r1");
+    row.setAttribute("data-tab", "info");
+    const fg = document.createElement("button");
+    const done = document.createElement("button");
+    done.setAttribute("data-inbox-action", "done");
+    row.append(fg, done);
+    list.appendChild(row);
+    document.body.appendChild(list);
+
+    const stop = installInboxSwipe(document);
+    try {
+      const nonPassive = addSpy.mock.calls.filter(([type, , opts]) =>
+        (type === "touchstart" || type === "touchmove") && typeof opts === "object" && opts !== null && opts.passive === false,
+      );
+      expect(nonPassive).toEqual([]);
+      expect(addSpy.mock.calls.filter(([type]) => type === "touchmove")).toEqual([]);
+
+      fg.dispatchEvent(touchEvent("touchstart", 300, 30, 100));
+      expect(addSpy.mock.calls.some(([type, , opts]) => type === "touchmove" && typeof opts === "object" && opts !== null && opts.passive === false)).toBe(true);
+      fg.dispatchEvent(touchEvent("touchmove", 298, 60, 120));
+      expect(removeSpy.mock.calls.some(([type]) => type === "touchmove")).toBe(true);
+    } finally {
+      stop();
+      addSpy.mockRestore();
+      removeSpy.mockRestore();
+    }
+  });
 });

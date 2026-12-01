@@ -10,6 +10,9 @@ export const SCROLLER = ".glass-scroller";
 /** AttachmentThumbnail's box, and any picture in a chat (a reply's markdown, a widget) outside one. */
 const WATCHED = "span.group\\/image, img";
 
+const isWatched = (el: Element): boolean =>
+  el.tagName === "IMG" || (el.tagName === "SPAN" && el.classList.contains("group/image"));
+
 /** The scroll that keeps the screen still when `box` changed height by `delta`. */
 export function steadyScroll(scroller: Element, box: Element, delta: number): number | null {
   if (delta === 0) return null;
@@ -34,20 +37,32 @@ export function installSteadyImages(): () => void {
       if (top !== null) scroller.scrollTop = top;
     }
   });
+  const observeBox = (box: Element) => {
+    // A tile's own picture fills the tile: the tile is the one that changes height.
+    if (watched.has(box) || (box.tagName === "IMG" && box.closest("span.group\\/image"))) return;
+    watched.add(box);
+    sizes.observe(box);
+  };
+  const watchInScroller = (root: ParentNode) => {
+    for (const box of root.querySelectorAll(WATCHED)) observeBox(box);
+  };
   const watch = (root: ParentNode) => {
-    for (const box of root.querySelectorAll(`${SCROLLER} :is(${WATCHED})`)) {
-      // A tile's own picture fills the tile: the tile is the one that changes height.
-      if (watched.has(box) || (box.tagName === "IMG" && box.closest("span.group\\/image"))) continue;
-      watched.add(box);
-      sizes.observe(box);
-    }
+    for (const box of root.querySelectorAll(`${SCROLLER} :is(${WATCHED})`)) observeBox(box);
   };
   const added = new MutationObserver((records) => {
     for (const record of records) {
       for (const node of record.addedNodes) {
         if (!(node instanceof Element)) continue;
-        if (node.matches(WATCHED) && node.closest(SCROLLER)) watch(node.parentElement ?? node);
-        else watch(node);
+        if (isWatched(node)) {
+          if (node.closest(SCROLLER)) observeBox(node);
+          continue;
+        }
+        if (node.childElementCount === 0) continue;
+        if (node.matches(SCROLLER) || node.closest(SCROLLER)) {
+          watchInScroller(node);
+        } else if (node.querySelector(SCROLLER)) {
+          watch(node);
+        }
       }
     }
   });

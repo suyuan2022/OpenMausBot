@@ -58,8 +58,26 @@ function onScrolledAside(target: EventTarget | null): boolean {
 /** Listens for the swipe; returns what stops listening. */
 export function installSwipeBack(doc: Document = document): () => void {
   let drag: Drag | null = null;
+  let tracking = false;
+
+  const detach = () => {
+    if (!tracking) return;
+    tracking = false;
+    doc.removeEventListener("touchmove", move);
+    doc.removeEventListener("touchend", end);
+    doc.removeEventListener("touchcancel", cancel);
+  };
+
+  const attach = () => {
+    if (tracking) return;
+    tracking = true;
+    doc.addEventListener("touchmove", move, { passive: false });
+    doc.addEventListener("touchend", end);
+    doc.addEventListener("touchcancel", cancel);
+  };
 
   const settle = (open: boolean) => {
+    detach();
     if (!drag) return;
     const { drawer, button, sideways } = drag;
     drag = null;
@@ -72,24 +90,30 @@ export function installSwipeBack(doc: Document = document): () => void {
   };
 
   const start = (event: TouchEvent) => {
-    drag = null;
+    settle(false);
     const touch = event.touches[0];
     if (event.touches.length !== 1 || !touch || touch.clientX > EDGE_PX || !matchMedia(PHONE).matches) return;
     if (onScrolledAside(event.target)) return;
     const found = parts(doc);
     if (!found) return;
     drag = { ...found, startX: touch.clientX, startY: touch.clientY, sideways: false, x: touch.clientX, at: event.timeStamp, speed: 0 };
+    attach();
   };
 
   const move = (event: TouchEvent) => {
     const touch = event.touches[0];
-    if (!drag || !touch) return;
+    if (!drag || !touch) {
+      drag = null;
+      detach();
+      return;
+    }
     const dx = touch.clientX - drag.startX;
     if (!drag.sideways) {
       const dy = touch.clientY - drag.startY;
       if (Math.hypot(dx, dy) < DECIDE_PX) return;
       if (dx <= 0 || Math.abs(dy) > dx * STEEPEST) {
         drag = null;
+        detach();
         return;
       }
       drag.sideways = true;
@@ -105,21 +129,19 @@ export function installSwipeBack(doc: Document = document): () => void {
   };
 
   const end = () => {
-    if (!drag) return;
+    if (!drag) {
+      detach();
+      return;
+    }
     const dx = drag.x - drag.startX;
     settle(dx > window.innerWidth * OPEN_SHARE || (drag.speed > FLING && dx >= FLING_PX));
   };
   const cancel = () => settle(false);
 
   doc.addEventListener("touchstart", start, { passive: true });
-  doc.addEventListener("touchmove", move, { passive: false });
-  doc.addEventListener("touchend", end);
-  doc.addEventListener("touchcancel", cancel);
   return () => {
+    settle(false);
     doc.removeEventListener("touchstart", start);
-    doc.removeEventListener("touchmove", move);
-    doc.removeEventListener("touchend", end);
-    doc.removeEventListener("touchcancel", cancel);
   };
 }
 

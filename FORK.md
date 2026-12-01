@@ -23,16 +23,18 @@
 | 停轮、中文喊停与切模型 | 喊停不连坐队友；中文停手口令防抢答；派活单次指定 `model_selection` | `server/suyuan/stop-turn-only.ts`、`chinese-stop.ts`、`handoff-model.ts` | 仅自用 |
 | Chief 只读队友对话 | Chief（荔枝）用 `team_threads` / `team_thread_read` 只读队友进展 | `server/suyuan/chief-read-*.ts`、`thread-facts.ts` | 仅自用 |
 | 瘦身版「一个 bot 一个家」 | 保持 1 bot 1 家门面与未读逻辑，且零改动 `Sidebar.tsx` / `ChatView.tsx` | `server/suyuan/home.ts`、`src/suyuan/home.ts` | 仅自用 |
-| 精简收件箱（Inbox） | 只留待处理与未读；屏幕露出即清、同定时任务新顶旧、多设备实时同步、手机整屏页与左滑标完成、后台双向已读与中文空态 | [docs/suyuan/inbox.md](docs/suyuan/inbox.md) | 仅自用 |
+| 精简收件箱（Inbox） | 只留待处理与未读；屏幕露出即清、同定时任务新顶旧、多设备实时同步、手机右上角图标按钮、整屏页与左滑标完成、后台双向已读与中文空态 | [docs/suyuan/inbox.md](docs/suyuan/inbox.md) | 仅自用 |
 | 手机排版与表格稳定 | 宽排气泡、表格稳定与独立整宽卡片、防撑宽、未读分割线即时标记；往上翻时上方图片加载变高不再把画面挤走（11-26） | `src/suyuan/wide-replies.css`、`steady-tables.css`、`table-plate.ts`、`divider-seen.ts`、`steady-images.ts` | `steady-tables` 候选提 PR |
 | 手机手势与控件开关 | 键盘贴合、右滑返回（11-26 放宽：左边 44 像素内起手、斜 60° 内都算）、禁整页缩放、默认隐藏语音钮与任务步骤卡片（可开） | `src/suyuan/keyboard-fit.*`、`swipe-back.ts`、`no-zoom.*`、`voice-button.ts`、`skill-burger.*` | 仅自用 |
 | 手机列表（11-25 他点名要回） | 置顶和主控并排成方块、长按出菜单；按最新消息排（含行上显示的另开对话）；时间写昨天/星期/日期；干活不挂点、只剩未读绿点；行尾不挂模型标识 | `src/suyuan/hero-pins.ts`、`HeroTiles.tsx`、`list-order.ts`、`list-clock.ts`、`quiet-dots.ts`、`quiet-rows.css`、`tile-menu.ts`、`scripts/suyuan/vite-list-clock.ts` | 仅自用 |
 | 打开快、落在最新 | 重开先盖上次画面再无缝接上；点通知直接开那个对话，不先经过上次的；打开对话一律落在最新一条；从干活的 bot 切过来不带「工作中」行淡出（11-26） | `src/suyuan/boot.ts`、`last-frame.ts`、`push-resume.ts`、`open-at-latest.ts`、`TurnPresence.tsx` | 仅自用 |
 | 简洁聊天显示 | 英文过程句不显示（11-15 定保留；按轮判断，群聊同样，附件、置顶、链接表格留着）；中文标点贴星号的加粗补成加粗；干活只剩三个点；群聊名居中浮起；一家一对话下不出现顶栏「+」、收件箱不写「在 主对话标题」 | `src/suyuan/quiet-english.ts`、`cjk-strong.ts`、`quiet-status.css`、`home.ts`、`even-sides.ts`；小补丁见 `wiring.test.ts` | `cjk-strong` 候选提 PR |
-| 收掉几处多余 | 聊天顶上「之前的消息」卡片和压缩摘要卡片（含「开个新对话」）不再出现，压缩照常；手机上输入框旁的记忆用量圆环不显示，电脑保留（11-26 他圈出来要去掉） | `src/suyuan/no-clutter.css` | 仅自用 |
+| 收掉几处多余 | 聊天顶上「之前的消息」卡片和压缩摘要卡片（含「开个新对话」）不再出现，压缩照常；输入框旁的上下文用量仪表盘按钮在手机与电脑端均隐藏（11-26 手机、12-01 电脑圈出要去掉） | `src/suyuan/no-clutter.css` | 仅自用 |
 | 中文语言包补齐 | 界面不再冒英文；统一叫法（机器人、主控机器人、对话、定时任务、列表、任务步骤卡） | `src/locales/zh.json`、`src/suyuan/zh-complete.suyuan.test.ts` | 候选提 PR |
 | Gemini 思考过滤与断连重试 | Antigravity 机器人写进回复的英文思考只留正文（同 v1，只在服务端存回复时处理，别的机器人和共用的显示过滤不碰）；Argon 不给高档思考；Antigravity 临时断连或 502 等 1.5 秒重试一次，已动手、已出字或服务端说明了原因的不重发，证书错误不算临时 | `shared/suyuan/thought-leak.ts`、`server/suyuan/argon-thinking.ts`、`acp-resilience.ts` | 仅自用 |
 | 补发历史不带旧图 | 新开会话补发历史时，旧图只写成「他在这条发过图、文件在这、要看自己打开」，不再塞进这一轮（上游会重新附上，真 Claude 实测图旁写明「旧图」仍会当成刚发的）；bot 重新打开他发过的图不再当回图挂出（11-27 荔枝把昨天的图当成刚发的，还让他重发） | `server/suyuan/replay-images.ts` | 候选提 PR |
+| 网页提速与顺滑度优化 | 主端口 br/gzip 与静态缓存（首屏 4.9→1.2MB）、SW 缓存 `/assets/*`、中文流式即显、关公网 24 页预加载、释放 3 处阻塞触摸监听、输入框缓存排布与收窄页面监听 | `server/suyuan/http-compress.ts`、`src/suyuan/live-stream-cut.ts`、`mention-textarea-sync.ts`、`preload-screens.ts` | 压缩与中文流式候选提 PR |
+| 飞书式原生语音转文字 | 输入框按住说话、深蓝气泡实时出字纠错、上滑取消、松手二遍整理确认后点 ✓ 发送；优先火山豆包流式 2.0 + 热词，改错字自动收录热词与分级替换（带撤销），全程不跳输入法 | `server/suyuan/volc-asr.ts`、`asr-vocab.ts`、`tingwu-asr.ts`、`src/suyuan/FeishuVoice.tsx` | 仅自用 |
 
 ## 硬红线与仓库外依赖
 
@@ -43,6 +45,7 @@
   - **2026-11-24，群聊路由迁入原生配置**：原 `suyuan-room-router.json` 参数已迁入 `config.json` 的 `decider`（备份 `config.json.bak-20261124-suyuan-v2`）。
   - **2026-11-26，深度研究头像**：表情「思考」在菱形这类头像上一直显示成三个点，改回默认（备份 `bots.json.bak-20261126-deep-research-face`）；虚拟机加 `~/.openmausbot-releases/desk-app-host`（内容 `macbook`），删掉即停用装完重开。
   - **2026-11-26，北京中转机隧道保活**：`bj-relay` 加 `/etc/ssh/sshd_config.d/60-tunnel-keepalive.conf`（ClientAliveInterval 15×3），防虚拟机断线后死会话占住 18799/18813 致 `bot.tokenic.cn` 打不开；撤销删该文件后 `systemctl reload ssh`。
+  - **2026-12-01，豆包流式 2.0 语音凭证**：虚拟机 `~/.config/bean-inbox/volc-asr.json`（权限 `0600`，不入库），供飞书式语音转文字连火山豆包流式 2.0；删掉即自动回退通义听悟。
 
 ## 上游同步与跳过清单
 
@@ -62,6 +65,8 @@
 - `[2026-11-25]` **Gemini 思考过滤与 502 重试**：上线后看 Antigravity 机器人的回复不再夹英文思考、偶发 502 先自动重试。
 - `[2026-11-27]` **补发历史不带旧图**：上线后看 bot 新开会话时不再把旧图当成他刚发的，回复底下不再挂他自己发过的图。
 - `[2026-11-30]` **收件箱看到即清、多设备同步与手机左滑标完成**：看对话露出消息即清、同定时任务新汇报顶旧、多设备实时同步、手机左滑单条标完成；测试链接已真机试用，`.76` 已上线，待日常使用确认。
+- `[2026-12-01]` **网页提速与手机顺滑度优化**：确认真机 iPhone 上左缘右滑抽屉和收件箱左滑是否锁住纵向滚动、SW 缓存接管 `/assets/*` 后的冷启动快慢，以及中文流式回复和打字跟手度。
+- `[2026-12-01]` **飞书式语音转文字、热词自学习与界面收口**：确认真机 iPhone（`https://bot.tokenic.cn`）上按住说话、上滑取消、松手二遍纠错后点 ✓ 发送、改错字自动收录与撤销，以及右上角收件箱图标按钮和隐藏上下文仪表盘。
 
 ## 近期要做
 
@@ -82,5 +87,5 @@
 - **不做改名对外分发（2026-11-24 定调）**：T3 线程「老板个人助理私教定位与方案评估」已给出结论——不走删 `enterprise/` 改名对外维护发行版，本改造版只自用与演示；私教走定制服务。
 - **Antigravity 中途发消息进队列（2026-11-19 定维持现状）**：谷歌 ACP 桥未暴露中途插话接口，等上游补接口再看。
 - **v2 退场 — 群聊路由与自建压缩栈**：`room-router`（改用原生 `decider`）、`steady-prompt` / `native-compact` / `compact-volatile`（改用原生压缩 + `OMB_WARM_SUMMARY=0`）。
-- **v2 退场 — 重度界面与消息流魔改**：`Sidebar.tsx` / `ChatView.tsx` 补丁、`tray-at-finger`、`relay`、`BackgroundRunBar`、`PassedOnFrom`、`PhoneInboxButton`。11-25 他说「自己加的东西又被去掉了」，置顶方块、`last-frame`、`quiet-english`、`quiet-status` 不改那两个文件重新接回（见上表）。
+- **v2 退场 — 重度界面与消息流魔改**：`Sidebar.tsx` / `ChatView.tsx` 补丁、`tray-at-finger`、`relay`、`BackgroundRunBar`、`PassedOnFrom`。11-25 与 12-01 他先后要回置顶方块、`last-frame`、`quiet-english`、`quiet-status` 与手机右上角 `PhoneInboxButton`，均不改那两个文件重新接回（见上表）。
 - **v2 退场 — 后台与收件箱重补丁**：`recent-work`、`waiting-on`、`self-thread`、`relay-gate`、`idle-archive`（收件箱只保留轻量的已读离开与整屏页）。

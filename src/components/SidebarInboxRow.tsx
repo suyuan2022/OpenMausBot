@@ -9,6 +9,7 @@ import { useStore } from "@/state/store";
 import { useTeamPeople } from "@/state/team-people";
 import { inboxFixes, waitingCount } from "./inbox/inbox-view";
 import { inboxAttentionEntries, unreadConversations } from "./inbox/InboxActive";
+import { PhoneInboxButton } from "@/suyuan/PhoneInboxButton";
 
 export function SidebarInboxRow({ icons, large, running, onOpened }: {
   icons: boolean;
@@ -32,6 +33,7 @@ export function SidebarInboxRow({ icons, large, running, onOpened }: {
     // suyuan fork: a phone's inbox is a page over the bot list, which stays open under it (src/suyuan/phone-inbox.ts).
     else { openInbox(); if (!phone) onOpened?.(); }
   };
+  if ((phone || large) && !icons) return <PhoneInboxButton phone={phone} count={count} label={label} open={open} onToggle={toggle} />;
   const dot = running && <span data-inbox-running="" aria-hidden="true" className={cn("absolute -bottom-0.5 -right-0.5 rounded-full border-2 border-panel bg-success", icons ? "size-3" : "size-2.5")} />;
   if (icons) {
     return (

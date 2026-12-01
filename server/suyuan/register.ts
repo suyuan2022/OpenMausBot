@@ -4,6 +4,8 @@ import type { Notification } from "../../shared/notification.ts";
 import { DATA_DIR } from "../config.ts";
 import { ownerOrAdmin } from "../request-auth.ts";
 import { ROUTES } from "../routes/table.ts";
+import type { Upgrades } from "../routes/upgrades.ts";
+import { createTingwuAsrRoutes } from "./tingwu-asr.ts";
 import { webPushFor } from "./web-push.ts";
 import { createWebPushRoutes } from "./web-push-routes.ts";
 
@@ -15,7 +17,13 @@ process.env.OMB_FIRST_REPLY_NOTICE_MS ??= "0";
 // to avoid unnecessary idle LLM calls unless explicitly opted in.
 process.env.OMB_WARM_SUMMARY ??= "0";
 
-ROUTES.push(createWebPushRoutes({ push: () => webPushFor(DATA_DIR), isOwner: ownerOrAdmin }));
+const tingwuAsr = createTingwuAsrRoutes({ dataDir: DATA_DIR, isOwner: ownerOrAdmin });
+ROUTES.push(createWebPushRoutes({ push: () => webPushFor(DATA_DIR), isOwner: ownerOrAdmin }), tingwuAsr.route);
+
+/** Register suyuan fork WebSocket upgrades without growing server/index.ts. */
+export function suyuanUpgrades(upgrades: Upgrades): void {
+  tingwuAsr.attachUpgrades(upgrades);
+}
 
 /** Every frame server/index.ts broadcasts: a notify also goes out as Web Push. */
 export function suyuanFrame(payload: Record<string, unknown>): void {

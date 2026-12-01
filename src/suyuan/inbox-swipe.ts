@@ -93,13 +93,31 @@ function clearStyles(row: HTMLElement, foreground: HTMLElement, backdrop: HTMLEl
 export function installInboxSwipe(doc: Document = document): () => void {
   let drag: SwipeDrag | null = null;
   let suppressClickUntil = 0;
+  let suppressRow: HTMLElement | null = null;
   let committingDone = false;
+  let tracking = false;
+
+  const detach = () => {
+    if (!tracking) return;
+    tracking = false;
+    doc.removeEventListener("touchmove", move);
+    doc.removeEventListener("touchend", end);
+    doc.removeEventListener("touchcancel", cancel);
+  };
+
+  const attach = () => {
+    if (tracking) return;
+    tracking = true;
+    doc.addEventListener("touchmove", move, { passive: false });
+    doc.addEventListener("touchend", end);
+    doc.addEventListener("touchcancel", cancel);
+  };
 
   const suppressClick = (event: MouseEvent) => {
-    if (!committingDone && Date.now() < suppressClickUntil) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
+    if (committingDone || Date.now() >= suppressClickUntil) return;
+    if (suppressRow && event.target instanceof Node && !suppressRow.contains(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
   };
 
   const triggerDone = (button: HTMLButtonElement) => {
@@ -112,11 +130,13 @@ export function installInboxSwipe(doc: Document = document): () => void {
   };
 
   const finish = (commit: boolean) => {
+    detach();
     if (!drag) return;
     const { row, foreground, doneButton, backdrop, locked } = drag;
     drag = null;
     if (!locked) return;
     suppressClickUntil = Date.now() + CLICK_GUARD_MS;
+    suppressRow = row;
     const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     if (commit) {
       if (reduced) {
@@ -142,7 +162,7 @@ export function installInboxSwipe(doc: Document = document): () => void {
   };
 
   const start = (event: TouchEvent) => {
-    drag = null;
+    finish(false);
     const touch = event.touches[0];
     if (event.touches.length !== 1 || !touch) return;
     const found = findSwipeTarget(event.target);
@@ -159,17 +179,23 @@ export function installInboxSwipe(doc: Document = document): () => void {
       speed: 0,
       locked: false,
     };
+    attach();
   };
 
   const move = (event: TouchEvent) => {
     const touch = event.touches[0];
-    if (!drag || !touch) return;
+    if (!drag || !touch) {
+      drag = null;
+      detach();
+      return;
+    }
     const dx = touch.clientX - drag.startX;
     if (!drag.locked) {
       const dy = touch.clientY - drag.startY;
       if (Math.hypot(dx, dy) < DECIDE_PX) return;
       if (dx >= 0 || Math.abs(dy) > Math.abs(dx) * STEEPEST) {
         drag = null;
+        detach();
         return;
       }
       drag.locked = true;
@@ -196,7 +222,10 @@ export function installInboxSwipe(doc: Document = document): () => void {
   };
 
   const end = () => {
-    if (!drag) return;
+    if (!drag) {
+      detach();
+      return;
+    }
     const dx = drag.x - drag.startX;
     finish(shouldCommitSwipe(dx, drag.speed, drag.width));
   };
@@ -204,15 +233,10 @@ export function installInboxSwipe(doc: Document = document): () => void {
   const cancel = () => finish(false);
 
   doc.addEventListener("touchstart", start, { passive: true });
-  doc.addEventListener("touchmove", move, { passive: false });
-  doc.addEventListener("touchend", end);
-  doc.addEventListener("touchcancel", cancel);
   doc.addEventListener("click", suppressClick, true);
   return () => {
+    finish(false);
     doc.removeEventListener("touchstart", start);
-    doc.removeEventListener("touchmove", move);
-    doc.removeEventListener("touchend", end);
-    doc.removeEventListener("touchcancel", cancel);
     doc.removeEventListener("click", suppressClick, true);
   };
 }

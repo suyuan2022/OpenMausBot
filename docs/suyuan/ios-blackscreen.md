@@ -59,7 +59,7 @@
 |---|---|
 | 页面声明为可装成网页 App，主题色 `#121212` | `index.html:5-12` |
 | 清单 `display: standalone`，背景色 `#121212` | `public/manifest.webmanifest:7-8` |
-| 自建的后台脚本只处理推送和点通知，没有拦截网络请求的处理 | `public/suyuan-push-sw.js:1-4,6,24` |
+| 自建的后台脚本处理推送、点通知及同源 `/assets/*` 哈希静态资源缓存，不拦截页面、`/api/*` 或长连接 | `public/suyuan-push-sw.js:1-60` |
 | 点通知时：有打开着的页面就把它叫到前面并让它打开对应会话，否则新开 | `public/suyuan-push-sw.js:24-41` |
 | 页面一离开前台，就立刻告诉服务器「我不在看了」，用的是能在页面被冻结后继续发完的请求 | `src/suyuan/use-web-push.ts:64-70`、`src/suyuan/web-push.ts:111-119` |
 | 服务器按设备记「正在看哪个会话」，25 秒不续就失效 | `server/suyuan/web-push.ts:52,165,265-268`、`server/suyuan/web-push-routes.ts:60-65` |

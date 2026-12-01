@@ -127,7 +127,12 @@ export function useInboxVisibleSeen(
     if (!active || !threadId || !unreadSig) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let scroller: Element | null = null;
+    let drawerButton: Element | null = null;
     let io: IntersectionObserver | null = null;
+    let scrollerMo: MutationObserver | null = null;
+    let parentMo: MutationObserver | null = null;
+    let drawerMo: MutationObserver | null = null;
+    let bodyMo: MutationObserver | null = null;
     const observed = new WeakSet<Element>();
     const pendingIds = new Set<string>();
 
@@ -155,27 +160,93 @@ export function useInboxVisibleSeen(
       timer = setTimeout(flush, REPORT_DEBOUNCE_MS);
     };
 
+    const observeBubble = (node: Element) => {
+      if (!io || observed.has(node)) return;
+      observed.add(node);
+      io.observe(node);
+    };
+
     const bindBubbles = (log: Element) => {
       if (!io) return;
-      for (const node of log.querySelectorAll("[data-citation-source]")) {
-        if (!observed.has(node)) {
-          observed.add(node);
-          io.observe(node);
+      for (const node of log.querySelectorAll("[data-citation-source]")) observeBubble(node);
+    };
+
+    const bindBubblesIn = (node: Element): boolean => {
+      let found = false;
+      if (node.hasAttribute("data-citation-source")) {
+        observeBubble(node);
+        found = true;
+      }
+      if (node.childElementCount > 0) {
+        for (const bubble of node.querySelectorAll("[data-citation-source]")) {
+          observeBubble(bubble);
+          found = true;
         }
       }
+      return found;
+    };
+
+    const containsSelector = (nodes: NodeList, selector: string): boolean => {
+      for (const node of nodes) {
+        if (!(node instanceof Element)) continue;
+        if (node.matches(selector) || (node.childElementCount > 0 && node.querySelector(selector) !== null)) return true;
+      }
+      return false;
+    };
+
+    const attachDrawer = () => {
+      if (typeof MutationObserver === "undefined") return;
+      const backLabel = latest.current.backLabel;
+      let nextButton: Element | null = null;
+      for (const button of document.querySelectorAll("button[aria-label]")) {
+        if (button.getAttribute("aria-label") === backLabel) {
+          nextButton = button;
+          break;
+        }
+      }
+      if (nextButton === drawerButton) return;
+      drawerMo?.disconnect();
+      drawerMo = null;
+      drawerButton = nextButton;
+      if (!drawerButton) return;
+      drawerMo = new MutationObserver(() => schedule());
+      drawerMo.observe(drawerButton, { attributes: true, attributeFilter: ["aria-expanded"] });
+    };
+
+    const ensureBodyWatch = () => {
+      if (typeof MutationObserver === "undefined" || scroller || bodyMo) return;
+      bodyMo = new MutationObserver((records) => {
+        for (const record of records) {
+          if (containsSelector(record.addedNodes, '[role="log"]')) {
+            attachScroller();
+            return;
+          }
+        }
+      });
+      bodyMo.observe(document.body, { childList: true, subtree: true });
     };
 
     const attachScroller = () => {
+      attachDrawer();
       const next = findChatScroller();
       if (next === scroller) {
-        if (next) bindBubbles(next);
+        if (!next) ensureBodyWatch();
         return;
       }
       if (scroller) scroller.removeEventListener("scroll", schedule);
       io?.disconnect();
       io = null;
+      scrollerMo?.disconnect();
+      scrollerMo = null;
+      parentMo?.disconnect();
+      parentMo = null;
       scroller = next;
-      if (!scroller) return;
+      if (!scroller) {
+        ensureBodyWatch();
+        return;
+      }
+      bodyMo?.disconnect();
+      bodyMo = null;
       scroller.addEventListener("scroll", schedule, { passive: true });
       if (typeof IntersectionObserver !== "undefined") {
         io = new IntersectionObserver((entries) => {
@@ -193,15 +264,47 @@ export function useInboxVisibleSeen(
         }, { root: scroller, threshold: 0.01 });
         bindBubbles(scroller);
       }
+      if (typeof MutationObserver !== "undefined") {
+        scrollerMo = new MutationObserver((records) => {
+          let needsSchedule = false;
+          let needsAttach = false;
+          for (const record of records) {
+            if (record.type === "attributes") {
+              if (record.target instanceof Element && record.target.hasAttribute("data-citation-source")) {
+                observeBubble(record.target);
+                needsSchedule = true;
+              }
+              continue;
+            }
+            if (record.target instanceof Element && record.target.closest("[data-citation-source]") !== null) continue;
+            for (const node of record.addedNodes) {
+              if (!(node instanceof Element)) continue;
+              if (node.matches('[role="log"]') || (node.childElementCount > 0 && node.querySelector('[role="log"]') !== null)) {
+                needsAttach = true;
+              }
+              if (bindBubblesIn(node)) needsSchedule = true;
+            }
+            if (!needsAttach && containsSelector(record.removedNodes, '[role="log"]')) needsAttach = true;
+          }
+          if (needsAttach) attachScroller();
+          if (needsSchedule) schedule();
+        });
+        scrollerMo.observe(scroller, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-citation-source"] });
+        if (scroller.parentElement) {
+          parentMo = new MutationObserver(() => {
+            if (!scroller?.isConnected) attachScroller();
+          });
+          const stopAt = document.getElementById("root") ?? document.body;
+          for (let ancestor: HTMLElement | null = scroller.parentElement; ancestor; ancestor = ancestor.parentElement) {
+            parentMo.observe(ancestor, { childList: true });
+            if (ancestor === stopAt) break;
+          }
+        }
+      }
       schedule();
     };
 
     attachScroller();
-    const mo = typeof MutationObserver !== "undefined" ? new MutationObserver(() => {
-      attachScroller();
-      schedule();
-    }) : null;
-    mo?.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-expanded", "data-citation-source"] });
 
     const onReturn = () => schedule();
     document.addEventListener("visibilitychange", onReturn);
@@ -211,7 +314,10 @@ export function useInboxVisibleSeen(
       if (timer !== null) clearTimeout(timer);
       if (scroller) scroller.removeEventListener("scroll", schedule);
       io?.disconnect();
-      mo?.disconnect();
+      scrollerMo?.disconnect();
+      parentMo?.disconnect();
+      drawerMo?.disconnect();
+      bodyMo?.disconnect();
       document.removeEventListener("visibilitychange", onReturn);
       window.removeEventListener("focus", onReturn);
     };

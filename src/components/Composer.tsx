@@ -73,6 +73,7 @@ import { PendingApprovalActions, PendingApprovalPanel, pendingApprovals } from "
 import { CallButton } from "./CallView";
 import { GroupCallButton } from "./GroupCallView";
 import { useVoiceButton } from "@/suyuan/voice-button";
+import { FeishuVoiceControl } from "@/suyuan/FeishuVoice";
 import { ApprovalChip, ComposerPlusMenu, GoalToggle } from "./ComposerPlusMenu";
 import { PlaceMark } from "./PlaceChip";
 import type { Place } from "@/lib/place";
@@ -567,30 +568,31 @@ export function Composer({
       dispatch({ type: "send", botId: bot.id, mode: failedMode, followUp: failed.followUp, ...retry });
     }
   };
-  const send = (followUp: FollowUp | undefined = followUpFor(false)) => {
+  const send = (followUp: FollowUp | undefined = followUpFor(false), overrideText?: string) => {
     if (locked || attachmentPending) return;
-    if (fork.command) {
+    if (overrideText === undefined && fork.command) {
       setDismissedSlashAt(slash?.start ?? 0);
       fork.submit();
       return;
     }
+    const rawText = overrideText ?? effectiveText;
     if (
       attachments.some((attachment) => attachment.kind === "image") &&
-      !imageTargetsSupport(effectiveText, effectiveChannelMode)
+      !imageTargetsSupport(rawText, effectiveChannelMode)
     ) {
       dispatch({ type: "error", message: t("composer.error.noImages") });
       return;
     }
-    const composed = composeMessage(serializeThreadRefs(effectiveText, threads, currentBotId), attachments);
+    const composed = composeMessage(serializeThreadRefs(rawText, threads, currentBotId), attachments);
     if (!composed) return;
     stopDictation();
-    const body = restoredRequestText(draftId) ?? composed;
+    const body = overrideText !== undefined ? composed : (restoredRequestText(draftId) ?? composed);
     const dataContext = dataContextFor(body, store.state().computerOpen ? store.state().dataView : null, !group && bot ? { botId: bot.id, threadId } : undefined);
     const sentDraft: ComposerDraftSnapshot = {
       draftId,
       revision: draftRevision(draftId),
-      sendId: restoredSendId(draftId) ?? randomUuid(),
-      text,
+      sendId: overrideText !== undefined ? randomUuid() : (restoredSendId(draftId) ?? randomUuid()),
+      text: rawText,
       requestText: body,
       attachments: [...attachments],
       reply: replyTo ?? null,
@@ -622,7 +624,7 @@ export function Composer({
       });
       directMessageSent(state.instances, bot.modelSelection?.instanceId, busy && followUp !== "steer");
     }
-    setText("");
+    if (overrideText === undefined) setText("");
     setAttachments([]); picks.clear();
     onConsumeReply?.();
     setChannelMode("chat");
@@ -949,6 +951,9 @@ export function Composer({
           </button>
         )}
         {!locked && <ComposerContextMenu bot={bot} group={group} members={members} className={cn(simpleDock ? "size-7" : "size-8", advanced || singleRow ? "text-ink-secondary hover:bg-raised hover:text-ink" : SIMPLE_CONTROL)} />}
+        {!locked && !micShown && (
+          <FeishuVoiceControl disabled={blocking || locked} compact={simpleDock} className={advanced || singleRow ? "text-ink-secondary hover:bg-raised hover:text-ink" : SIMPLE_CONTROL} onSendText={(spoken) => send(followUpFor(false), spoken)} onInsertText={(spoken) => setText(text ? `${text}${/\s$/.test(text) ? "" : " "}${spoken}` : spoken)} />
+        )}
         {micShown && (
           <button
             onClick={toggleMic}

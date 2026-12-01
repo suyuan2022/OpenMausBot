@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installPreviewZoom } from "./preview-zoom";
 
 let stop: () => void;
@@ -93,5 +93,27 @@ describe("preview zoom", () => {
     fire("touchstart", [[100, 100], [200, 100]], crop);
     fire("touchmove", [[100, 100], [300, 100]], crop);
     expect(crop.style.transform).toBe("");
+  });
+
+  it("registers no non-passive touch listeners while idle and detaches touchmove once all fingers lift", () => {
+    stop();
+    const addSpy = vi.spyOn(document, "addEventListener");
+    const removeSpy = vi.spyOn(document, "removeEventListener");
+    stop = installPreviewZoom();
+    try {
+      const nonPassive = addSpy.mock.calls.filter(([type, , opts]) =>
+        (type === "touchstart" || type === "touchmove" || type === "touchend") && typeof opts === "object" && opts !== null && opts.passive === false,
+      );
+      expect(nonPassive).toEqual([]);
+      expect(addSpy.mock.calls.filter(([type]) => type === "touchmove")).toEqual([]);
+
+      fire("touchstart", [[100, 100], [200, 100]]);
+      expect(addSpy.mock.calls.some(([type, , opts]) => type === "touchmove" && typeof opts === "object" && opts !== null && opts.passive === false)).toBe(true);
+      fire("touchend", [], img, [[100, 100]]);
+      expect(removeSpy.mock.calls.some(([type]) => type === "touchmove")).toBe(true);
+    } finally {
+      addSpy.mockRestore();
+      removeSpy.mockRestore();
+    }
   });
 });

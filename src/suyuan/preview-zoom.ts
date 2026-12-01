@@ -35,6 +35,23 @@ export function installPreviewZoom(doc: Document = document): () => void {
   let pan: { x: number; y: number; from: View } | null = null;
   let lastTap: { at: number; x: number; y: number } | null = null;
   let moved = false;
+  let tracking = false;
+
+  const detach = () => {
+    if (!tracking) return;
+    tracking = false;
+    doc.removeEventListener("touchmove", move);
+    doc.removeEventListener("touchend", end);
+    doc.removeEventListener("touchcancel", cancel);
+  };
+
+  const attach = () => {
+    if (tracking) return;
+    tracking = true;
+    doc.addEventListener("touchmove", move, { passive: false });
+    doc.addEventListener("touchend", end);
+    doc.addEventListener("touchcancel", cancel);
+  };
 
   const start = (event: TouchEvent) => {
     const hit = previewImage(event.target);
@@ -49,10 +66,17 @@ export function installPreviewZoom(doc: Document = document): () => void {
       const { clientX: x, clientY: y } = event.touches[0]!;
       pan = { x, y, from: view };
     }
+    attach();
   };
 
   const move = (event: TouchEvent) => {
-    if (!img || !img.isConnected) return;
+    if (!img || !img.isConnected) {
+      img = null;
+      pinch = null;
+      pan = null;
+      detach();
+      return;
+    }
     if (pinch && event.touches.length === 2) {
       event.preventDefault();
       moved = true;
@@ -69,7 +93,13 @@ export function installPreviewZoom(doc: Document = document): () => void {
   };
 
   const end = (event: TouchEvent) => {
-    if (!img || !img.isConnected) return;
+    if (!img || !img.isConnected) {
+      img = null;
+      pinch = null;
+      pan = null;
+      detach();
+      return;
+    }
     if (event.touches.length === 1 && pinch) {
       // One finger stays down after a pinch: carry on as a pan from here.
       const { clientX: x, clientY: y } = event.touches[0]!;
@@ -78,9 +108,12 @@ export function installPreviewZoom(doc: Document = document): () => void {
       return;
     }
     if (event.touches.length > 0) return;
+    const current = img;
     const wasPinch = pinch !== null;
+    img = null;
     pinch = null;
     pan = null;
+    detach();
     const touch = event.changedTouches[0];
     if (wasPinch || moved || !touch) {
       lastTap = null;
@@ -88,20 +121,28 @@ export function installPreviewZoom(doc: Document = document): () => void {
     }
     const now = event.timeStamp;
     if (lastTap && now - lastTap.at < DOUBLE_TAP_MS && Math.hypot(touch.clientX - lastTap.x, touch.clientY - lastTap.y) < TAP_SLOP_PX) {
-      apply(img, { scale: viewOf(img).scale > 1 ? 1 : TAPPED, x: 0, y: 0 });
+      apply(current, { scale: viewOf(current).scale > 1 ? 1 : TAPPED, x: 0, y: 0 });
       lastTap = null;
     } else {
       lastTap = { at: now, x: touch.clientX, y: touch.clientY };
     }
   };
 
-  const options = { passive: false } as const;
-  doc.addEventListener("touchstart", start, options);
-  doc.addEventListener("touchmove", move, options);
-  doc.addEventListener("touchend", end, options);
+  const cancel = () => {
+    img = null;
+    pinch = null;
+    pan = null;
+    lastTap = null;
+    detach();
+  };
+
+  doc.addEventListener("touchstart", start, { passive: true });
   return () => {
+    img = null;
+    pinch = null;
+    pan = null;
+    lastTap = null;
+    detach();
     doc.removeEventListener("touchstart", start);
-    doc.removeEventListener("touchmove", move);
-    doc.removeEventListener("touchend", end);
   };
 }

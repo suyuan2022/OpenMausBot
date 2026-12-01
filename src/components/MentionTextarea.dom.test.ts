@@ -50,3 +50,76 @@ it("uses native textarea rendering during composition and restores mention rende
   expect(editor.hasAttribute("data-composing")).toBe(false);
   act(() => root.unmount());
 });
+
+it("avoids recomputing layout styles while typing or scrolling, and still grows, shrinks, and resets height", async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  document.head.appendChild(document.createElement("style")).textContent =
+    ".dock { font-size: 14px; line-height: 20px; padding: 4px 2px }";
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const inputRef = createRef<HTMLTextAreaElement>();
+  const computedSpy = vi.spyOn(window, "getComputedStyle");
+
+  const renderValue = (value: string, className = "dock ready") => act(async () => {
+    root.render(createElement(MentionTextarea, { inputRef, peers: [], className, value, onChange: () => {} }));
+  });
+
+  await renderValue("", "dock");
+  const input = inputRef.current!;
+  const mirror = host.querySelector<HTMLElement>(".mention-editor-mirror")!;
+  const setPropSpy = vi.spyOn(mirror.style, "setProperty");
+
+  let simulatedScrollHeight = 28;
+  Object.defineProperty(input, "scrollHeight", { configurable: true, get: () => simulatedScrollHeight });
+
+  await renderValue("", "dock ready");
+  expect(input.style.height).toBe("28px");
+
+  computedSpy.mockClear();
+  setPropSpy.mockClear();
+
+  // Typing 15 single-line characters and scrolling should not re-read computed styles or setProperty.
+  let text = "";
+  for (let i = 0; i < 15; i += 1) {
+    text += "a";
+    await renderValue(text);
+  }
+  input.scrollTop = 12;
+  input.scrollLeft = 4;
+  act(() => input.dispatchEvent(new Event("scroll")));
+  expect(mirror.scrollTop).toBe(12);
+  expect(mirror.scrollLeft).toBe(4);
+  expect(computedSpy).not.toHaveBeenCalled();
+  expect(setPropSpy).not.toHaveBeenCalled();
+
+  // Growing across multiple lines and capping at 6 * lineHeight (120px).
+  simulatedScrollHeight = 68;
+  await renderValue(`${text}\nline2\nline3`);
+  expect(input.style.height).toBe("68px");
+
+  simulatedScrollHeight = 240;
+  await renderValue(`${text}\nline2\nline3\n4\n5\n6\n7\n8`);
+  expect(input.style.height).toBe("120px");
+
+  // Deleting back shrinks to the shorter height, and clearing restores single-line height.
+  simulatedScrollHeight = 48;
+  await renderValue("line1\nline2");
+  expect(input.style.height).toBe("48px");
+
+  simulatedScrollHeight = 28;
+  await renderValue("");
+  expect(input.style.height).toBe("28px");
+  expect(computedSpy).not.toHaveBeenCalled();
+  expect(setPropSpy).not.toHaveBeenCalled();
+
+  // Switching the root font resyncs mirror styles and height cache without needing a width or className change.
+  document.documentElement.setAttribute("data-font", "geist");
+  await Promise.resolve();
+  expect(computedSpy).toHaveBeenCalled();
+  expect(setPropSpy).toHaveBeenCalled();
+  document.documentElement.removeAttribute("data-font");
+
+  computedSpy.mockRestore();
+  setPropSpy.mockRestore();
+  act(() => root.unmount());
+});

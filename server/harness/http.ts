@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { sendMainJson } from "../suyuan/http-compress.ts"; // suyuan fork
 import { sendTunnelJson } from "./tunnel-gzip.ts";
 
 export { gzipTunnelReplies } from "./tunnel-gzip.ts";
@@ -30,7 +31,7 @@ export function json(res: ServerResponse, status: number, body: unknown) {
   const hook = jsonHooks.get(res);
   const data = JSON.stringify(hook ? hook(body) : body);
   const headers = { "content-type": "application/json" };
-  if (sendTunnelJson(res, status, headers, data)) return;
+  if (sendTunnelJson(res, status, headers, data) || sendMainJson(res, status, headers, data)) return; // suyuan fork: br/gzip on the main port
   res.writeHead(status, headers);
   res.end(data);
 }
