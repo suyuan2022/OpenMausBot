@@ -1,10 +1,12 @@
-// suyuan fork (FORK.md): Feishu-style hold-to-talk & release-to-review voice input for the Composer.
-// Press & hold the mic button -> dark overlay with live-streaming deep-blue bubble + slide-up to cancel;
-// Release -> stays on review screen while Tongyi Tingwu polishes the final sentence; user reviews/edits and taps ✓ to send.
-import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+// suyuan fork (FORK.md): Feishu-style voice input mode for the Composer.
+// Tap the mic icon -> switches the bottom composer dock to [Keyboard] + wide [按住 说话] bar;
+// Press & hold the wide bar -> dark overlay with live-streaming deep-blue bubble + slide-up to cancel;
+// Release -> review/polish screen where user edits and taps ✓ to send (stays in voice mode) or 填入输入框 (returns to keyboard).
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { Check, Mic, PencilLine, Undo2 } from "lucide-react";
 
+import { ELEVATED_FLOAT, ELEVATED_TINT } from "@/components/elevated";
 import { cn } from "@/lib/cn";
 import {
   fetchAsrAvailable,
@@ -24,20 +26,47 @@ type Phase = "idle" | "holding" | "polishing" | "review";
 
 type ToastState = { message: string; undo?: { hotword?: string; from?: string } };
 
-export function FeishuVoiceControl({
-  disabled,
-  compact,
-  className,
-  onSendText,
-  onInsertText,
-}: {
+export interface UseFeishuVoiceOptions {
+  enabled: boolean;
   disabled: boolean;
   compact?: boolean;
-  className?: string;
+  triggerClassName?: string;
   onSendText: (text: string) => void;
   onInsertText: (text: string) => void;
-}) {
+  onFocusInput?: () => void;
+}
+
+export interface FeishuVoiceHandle {
+  active: boolean;
+  trigger: ReactNode;
+  dock: ReactNode;
+}
+
+function KeyboardToggleIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M9.1 5.6L12 2.8L14.9 5.6Z" fill="currentColor" />
+      <rect x="2.75" y="7.75" width="18.5" height="12.5" rx="2.6" stroke="currentColor" strokeWidth="1.8" />
+      <circle cx="6.8" cy="11.6" r="1.05" fill="currentColor" />
+      <circle cx="10.25" cy="11.6" r="1.05" fill="currentColor" />
+      <circle cx="13.75" cy="11.6" r="1.05" fill="currentColor" />
+      <circle cx="17.2" cy="11.6" r="1.05" fill="currentColor" />
+      <rect x="6.75" y="15.1" width="10.5" height="1.9" rx="0.95" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function useFeishuVoice({
+  enabled,
+  disabled,
+  compact,
+  triggerClassName,
+  onSendText,
+  onInsertText,
+  onFocusInput,
+}: UseFeishuVoiceOptions): FeishuVoiceHandle {
   const [available, setAvailable] = useState(false);
+  const [voiceMode, setVoiceMode] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [cancelling, setCancelling] = useState(false);
   const [liveText, setLiveText] = useState("");
@@ -56,6 +85,8 @@ export function FeishuVoiceControl({
   const toastTimerRef = useRef<number | null>(null);
   const liveBoxRef = useRef<HTMLDivElement>(null);
   const editRef = useRef<HTMLTextAreaElement>(null);
+  const onFocusInputRef = useRef(onFocusInput);
+  onFocusInputRef.current = onFocusInput;
 
   const transition = useCallback((next: Phase) => {
     phaseRef.current = next;
@@ -131,6 +162,21 @@ export function FeishuVoiceControl({
     };
   }, [cleanupSession]);
 
+  const abortHold = useCallback(() => {
+    if (phaseRef.current !== "holding") return;
+    cleanupSession();
+    transition("idle");
+    setCancelling(false);
+    setLiveText("");
+    setLevel(0);
+  }, [cleanupSession, transition]);
+
+  useEffect(() => {
+    if (!enabled && phaseRef.current === "holding") {
+      abortHold();
+    }
+  }, [enabled, abortHold]);
+
   const finishHold = useCallback(async () => {
     if (phaseRef.current !== "holding") return;
     const heldMs = Date.now() - startedAtRef.current;
@@ -154,7 +200,7 @@ export function FeishuVoiceControl({
       setCancelling(false);
       setLiveText("");
       setLevel(0);
-      showToast("按住麦克风说话，松开转文字");
+      showToast("按住说话，松开转文字");
       return;
     }
 
@@ -179,15 +225,6 @@ export function FeishuVoiceControl({
     setReviewText(finalText);
     transition("review");
   }, [showToast, transition]);
-
-  const abortHold = useCallback(() => {
-    if (phaseRef.current !== "holding") return;
-    cleanupSession();
-    transition("idle");
-    setCancelling(false);
-    setLiveText("");
-    setLevel(0);
-  }, [cleanupSession, transition]);
 
   // Attach non-passive move/end listeners ONLY while actively holding (zero idle overhead).
   useEffect(() => {
@@ -282,6 +319,24 @@ export function FeishuVoiceControl({
     [disabled, showToast, transition],
   );
 
+  const enterVoiceMode = useCallback(() => {
+    if (disabled) return;
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    setVoiceMode(true);
+  }, [disabled]);
+
+  const exitVoiceMode = useCallback((focusInput = false) => {
+    if (focusInput && onFocusInputRef.current) {
+      // Flush synchronously inside the tap gesture so iOS Safari opens the keyboard immediately.
+      flushSync(() => setVoiceMode(false));
+      onFocusInputRef.current();
+    } else {
+      setVoiceMode(false);
+    }
+  }, []);
+
   const handleConfirmSend = () => {
     const text = reviewText.trim();
     if (!text) return;
@@ -299,6 +354,7 @@ export function FeishuVoiceControl({
     setLiveText("");
     setReviewText("");
     if (text) onInsertText(text);
+    exitVoiceMode(true);
   };
 
   const handleCancelReview = () => {
@@ -309,7 +365,11 @@ export function FeishuVoiceControl({
     setReviewText("");
   };
 
-  if (!available) return null;
+  const active = enabled && available && voiceMode;
+
+  if (!available) {
+    return { active: false, trigger: null, dock: null };
+  }
 
   const overlay =
     phase !== "idle" && typeof document !== "undefined"
@@ -425,36 +485,110 @@ export function FeishuVoiceControl({
         )
       : null;
 
-  return (
-    <>
+  const trigger =
+    enabled && !voiceMode ? (
       <button
         type="button"
         disabled={disabled}
         data-feishu-voice-btn=""
-        aria-label="按住说话转文字"
-        title="按住说话，松开转文字确认后发送"
-        onTouchStart={(e) => {
-          const touch = e.touches[0];
-          if (!touch) return;
-          lastTouchAtRef.current = Date.now();
-          beginHold(touch.clientY);
-        }}
-        onMouseDown={(e) => {
-          if (e.button !== 0 || Date.now() - lastTouchAtRef.current < 700) return;
-          e.preventDefault();
-          beginHold(e.clientY);
-        }}
-        onContextMenu={(e) => e.preventDefault()}
+        aria-label="切换语音输入"
+        title="切换语音输入"
+        onClick={enterVoiceMode}
         className={cn(
           "suyuan-fv-trigger flex shrink-0 items-center justify-center rounded-full",
           compact ? "size-7" : "size-8",
-          className,
+          triggerClassName,
         )}
       >
         <Mic size={16} className="[&_rect]:fill-current" />
       </button>
+    ) : null;
+
+  const dock = (
+    <>
+      {active && (
+        <div className="suyuan-fv-bar relative z-[1] flex items-center gap-2.5" data-feishu-voice-bar="">
+          <button
+            type="button"
+            data-feishu-voice-keyboard=""
+            aria-label="切换键盘输入"
+            title="切换键盘输入"
+            onClick={() => exitVoiceMode(true)}
+            className={cn(
+              "suyuan-fv-kbd-btn flex size-11 shrink-0 items-center justify-center rounded-[14px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
+              ELEVATED_FLOAT,
+              ELEVATED_TINT,
+            )}
+          >
+            <KeyboardToggleIcon />
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            data-feishu-voice-hold=""
+            data-holding={phase === "holding" ? "true" : "false"}
+            aria-label="按住说话转文字"
+            title="按住说话，松开转文字确认后发送"
+            onTouchStart={(e) => {
+              if (disabled) return;
+              const touch = e.touches[0];
+              if (!touch) return;
+              e.stopPropagation();
+              lastTouchAtRef.current = Date.now();
+              beginHold(touch.clientY);
+            }}
+            onMouseDown={(e) => {
+              if (disabled || e.button !== 0 || Date.now() - lastTouchAtRef.current < 700) return;
+              e.preventDefault();
+              beginHold(e.clientY);
+            }}
+            onContextMenu={(e) => e.preventDefault()}
+            className={cn(
+              "suyuan-fv-hold-bar flex h-11 min-w-0 flex-1 items-center justify-center rounded-[14px] text-[15px] font-semibold tracking-[0.04em] text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:cursor-default disabled:opacity-50",
+              ELEVATED_FLOAT,
+              ELEVATED_TINT,
+            )}
+          >
+            {phase === "holding" ? "松开 结束" : "按住 说话"}
+          </button>
+        </div>
+      )}
       {overlay}
       {toastNode}
+    </>
+  );
+
+  return { active, trigger, dock };
+}
+
+export function FeishuVoiceControl({
+  disabled,
+  compact,
+  className,
+  onSendText,
+  onInsertText,
+  onFocusInput,
+}: {
+  disabled: boolean;
+  compact?: boolean;
+  className?: string;
+  onSendText: (text: string) => void;
+  onInsertText: (text: string) => void;
+  onFocusInput?: () => void;
+}) {
+  const voice = useFeishuVoice({
+    enabled: true,
+    disabled,
+    compact,
+    triggerClassName: className,
+    onSendText,
+    onInsertText,
+    onFocusInput,
+  });
+  return (
+    <>
+      {voice.trigger}
+      {voice.dock}
     </>
   );
 }

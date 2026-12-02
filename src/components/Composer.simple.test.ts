@@ -187,8 +187,8 @@ describe("the Simple composer in a bot chat", () => {
     restoreComposerDraft(`bot:${bot.id}:${bot.threadId}`, { text: "and this", attachments: [] });
     render({ bot: { ...bot, busy: true } });
     expect(container.querySelector("textarea")!.getAttribute("placeholder")).toBe("Message Atlas");
-    const send = container.querySelector<HTMLButtonElement>('button[aria-label="Sends when Atlas is done"]')!;
-    expect(send.getAttribute("title")).toBe("Sends when Atlas is done");
+    const send = container.querySelector<HTMLButtonElement>('button[aria-label="Stop and send"]')!;
+    expect(send.getAttribute("title")).toContain("Stop and send");
   });
 
   it("rounds its corners in from 22 to 18 once the message takes a second line", () => {

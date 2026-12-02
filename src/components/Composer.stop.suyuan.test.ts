@@ -86,7 +86,7 @@ describe("Stop while the bot works", () => {
     restoreComposerDraft(draftId, { text: "one more thing", attachments: [] });
     render();
     expect(stop()).toBeNull();
-    expect(container.querySelector('button[aria-label="Sends when Atlas is done"], button[aria-label^="Send"]')).not.toBeNull();
+    expect(container.querySelector('button[aria-label="Stop and send"], button[aria-label="Sends when Atlas is done"], button[aria-label^="Send"]')).not.toBeNull();
   });
 
   it("stays while an approval disables the field, even with text in it", () => {

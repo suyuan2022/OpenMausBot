@@ -86,29 +86,59 @@ describe("audio PCM helpers", () => {
   });
 });
 
-describe("FeishuVoiceControl", () => {
-  const renderControl = async (onSendText = vi.fn(), onInsertText = vi.fn()) => {
+describe("FeishuVoiceControl (Feishu click-to-toggle + wide hold-to-talk bar)", () => {
+  const renderControl = async (onSendText = vi.fn(), onInsertText = vi.fn(), onFocusInput = vi.fn()) => {
     await act(async () => {
       root.render(
         createElement(FeishuVoiceControl, {
           disabled: false,
           onSendText,
           onInsertText,
+          onFocusInput,
         }),
       );
     });
-    return { onSendText, onInsertText };
+    return { onSendText, onInsertText, onFocusInput };
   };
 
-  it("holds to stream live text, transitions to review on release without auto-sending, and sends on confirm click", async () => {
+  const enterVoiceBar = async () => {
+    const micBtn = document.querySelector<HTMLButtonElement>("[data-feishu-voice-btn]")!;
+    expect(micBtn).not.toBeNull();
+    await act(async () => {
+      micBtn.click();
+    });
+    const bar = document.querySelector<HTMLElement>("[data-feishu-voice-bar]")!;
+    const holdBtn = document.querySelector<HTMLButtonElement>("[data-feishu-voice-hold]")!;
+    const kbdBtn = document.querySelector<HTMLButtonElement>("[data-feishu-voice-keyboard]")!;
+    expect(bar).not.toBeNull();
+    expect(holdBtn.textContent).toBe("按住 说话");
+    expect(kbdBtn).not.toBeNull();
+    return { bar, holdBtn, kbdBtn };
+  };
+
+  it("toggles between mic icon and Feishu bottom bar (keyboard + 按住 说话)", async () => {
+    const { onFocusInput } = await renderControl();
+    expect(document.querySelector("[data-feishu-voice-bar]")).toBeNull();
+
+    const { kbdBtn } = await enterVoiceBar();
+    expect(document.querySelector("[data-feishu-voice-btn]")).toBeNull();
+
+    await act(async () => {
+      kbdBtn.click();
+    });
+    expect(document.querySelector("[data-feishu-voice-bar]")).toBeNull();
+    expect(document.querySelector("[data-feishu-voice-btn]")).not.toBeNull();
+    expect(onFocusInput).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds wide bar to stream live text, transitions to review on release without auto-sending, sends on ✓ and stays in voice mode", async () => {
     vi.useFakeTimers();
     const { onSendText } = await renderControl();
-    const btn = document.querySelector<HTMLButtonElement>("[data-feishu-voice-btn]")!;
-    expect(btn).not.toBeNull();
+    const { holdBtn } = await enterVoiceBar();
 
-    // Start holding with mouse
+    // Start holding the wide bar with mouse
     await act(async () => {
-      btn.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientY: 700 }));
+      holdBtn.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientY: 700 }));
     });
     expect(document.querySelector('[data-feishu-voice-overlay="holding"]')).not.toBeNull();
 
@@ -134,21 +164,22 @@ describe("FeishuVoiceControl", () => {
     const reviewArea = document.querySelector<HTMLTextAreaElement>("[data-feishu-voice-review]")!;
     expect(reviewArea.value).toBe("帮我查一下今天下午3点05分的会议安排，发给荔枝。");
 
-    // Tap the big white ✓ button to send
+    // Tap the big white ✓ button to send -> stays in voice mode for the next voice turn
     await act(async () => {
       document.querySelector<HTMLButtonElement>("[data-feishu-voice-send]")!.click();
     });
     expect(onSendText).toHaveBeenCalledWith("帮我查一下今天下午3点05分的会议安排，发给荔枝。");
     expect(document.querySelector("[data-feishu-voice-overlay]")).toBeNull();
+    expect(document.querySelector("[data-feishu-voice-bar]")).not.toBeNull();
   });
 
   it("cancels cleanly when sliding up past threshold before release", async () => {
     vi.useFakeTimers();
     const { onSendText } = await renderControl();
-    const btn = document.querySelector<HTMLButtonElement>("[data-feishu-voice-btn]")!;
+    const { holdBtn } = await enterVoiceBar();
 
     await act(async () => {
-      btn.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientY: 700 }));
+      holdBtn.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientY: 700 }));
       vi.advanceTimersByTime(400);
     });
 
@@ -166,15 +197,16 @@ describe("FeishuVoiceControl", () => {
     expect(mocks.stopSpy).not.toHaveBeenCalled();
     expect(onSendText).not.toHaveBeenCalled();
     expect(document.querySelector("[data-feishu-voice-overlay]")).toBeNull();
+    expect(document.querySelector("[data-feishu-voice-bar]")).not.toBeNull();
   });
 
-  it("inserts reviewed text into composer when clicking 填入输入框", async () => {
+  it("inserts reviewed text into composer and switches back to keyboard mode when clicking 填入输入框", async () => {
     vi.useFakeTimers();
-    const { onSendText, onInsertText } = await renderControl();
-    const btn = document.querySelector<HTMLButtonElement>("[data-feishu-voice-btn]")!;
+    const { onSendText, onInsertText, onFocusInput } = await renderControl();
+    const { holdBtn } = await enterVoiceBar();
 
     await act(async () => {
-      btn.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientY: 700 }));
+      holdBtn.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientY: 700 }));
     });
     await act(async () => {
       vi.advanceTimersByTime(500);
@@ -188,6 +220,9 @@ describe("FeishuVoiceControl", () => {
     });
     expect(onSendText).not.toHaveBeenCalled();
     expect(onInsertText).toHaveBeenCalledWith("帮我查一下今天下午3点05分的会议安排，发给荔枝。");
+    expect(document.querySelector("[data-feishu-voice-bar]")).toBeNull();
+    expect(document.querySelector("[data-feishu-voice-btn]")).not.toBeNull();
+    expect(onFocusInput).toHaveBeenCalledTimes(1);
   });
 
   it("hides the mic trigger when server ASR is unavailable", async () => {
@@ -201,10 +236,10 @@ describe("FeishuVoiceControl", () => {
     mocks.stopResult = "帮我给托比发一条消息确认一下。";
     mocks.learnSpy.mockResolvedValue({ learned: true, hotword: "Toby", from: "托比" });
     const { onSendText } = await renderControl();
-    const btn = document.querySelector<HTMLButtonElement>("[data-feishu-voice-btn]")!;
+    const { holdBtn } = await enterVoiceBar();
 
     await act(async () => {
-      btn.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientY: 700 }));
+      holdBtn.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientY: 700 }));
     });
     await act(async () => {
       vi.advanceTimersByTime(450);

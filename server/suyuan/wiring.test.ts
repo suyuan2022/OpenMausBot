@@ -417,11 +417,16 @@ describe("suyuan-v2 thin-fork wiring", () => {
     expect(presence).toContain('className={cn("turn-now-chevron", open && "rotate-180")}');
   });
 
-  it("wires Tongyi Tingwu realtime voice-to-text and Feishu-style hold-to-talk composer control", () => {
+  it("wires Tongyi Tingwu realtime voice-to-text, Feishu voice dock, and stop-and-send default", () => {
     expect(source("server/index.ts")).toContain("const upgrades = createUpgrades(); suyuanUpgrades(upgrades);");
     expect(source("server/suyuan/register.ts")).toContain("createTingwuAsrRoutes");
     const composer = source("src/components/Composer.tsx");
-    expect(composer).toContain('import { FeishuVoiceControl } from "@/suyuan/FeishuVoice";');
-    expect(composer).toContain("<FeishuVoiceControl");
+    expect(composer).toContain('import { useFeishuVoice } from "@/suyuan/FeishuVoice";');
+    expect(composer).toContain("useFeishuVoice(");
+    expect(composer).toContain("{feishuVoice.trigger}");
+    expect(composer).toContain("{feishuVoice.dock}");
+    expect(composer).toContain('import { resolveSuyuanFollowUp, suyuanFollowUpChoices } from "@/suyuan/follow-up";');
+    expect(composer).toContain("resolveSuyuanFollowUp(");
+    expect(composer).toContain("suyuanFollowUpChoices(");
   });
 });

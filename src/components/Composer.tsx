@@ -16,7 +16,7 @@ import { activeLocale, t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { isDictationToggle, isMacPlatform } from "@/lib/keyboard-shortcuts";
 import { imeComposing, sendKeyLabel, sendsMessage, useSendKey } from "@/lib/send-key";
-import { alternateSend, alternateSendLabel, useFollowUpDefault } from "@/lib/follow-up"; import { followUpChoices, resolveFollowUp, type FollowUp } from "../../shared/follow-up";
+import { alternateSend, alternateSendLabel, useFollowUpDefault } from "@/lib/follow-up"; import { type FollowUp } from "../../shared/follow-up"; import { resolveSuyuanFollowUp, suyuanFollowUpChoices } from "@/suyuan/follow-up";
 import {
   draftRevision,
   appendDraftAttachments,
@@ -73,7 +73,7 @@ import { PendingApprovalActions, PendingApprovalPanel, pendingApprovals } from "
 import { CallButton } from "./CallView";
 import { GroupCallButton } from "./GroupCallView";
 import { useVoiceButton } from "@/suyuan/voice-button";
-import { FeishuVoiceControl } from "@/suyuan/FeishuVoice";
+import { useFeishuVoice } from "@/suyuan/FeishuVoice";
 import { ApprovalChip, ComposerPlusMenu, GoalToggle } from "./ComposerPlusMenu";
 import { PlaceMark } from "./PlaceChip";
 import type { Place } from "@/lib/place";
@@ -534,9 +534,11 @@ export function Composer({
   const sendIdle = !hasContent && !callShown && (singleRow ? !busy : simpleDock && !stopInSlot);
   const slot = slotColors(bot?.color, Boolean(group));
   // A one-to-one bot at work: Enter does the chosen follow-up and Ctrl/⌘ with it the other one. Rooms keep their own queue.
-  const followUpFor = (alternate: boolean) => resolveFollowUp({ running: busy && !group && Boolean(bot), alternate, preferred: followUpDefault, canSteer }) ?? undefined;
-  const steersNow = group ? canSteer : followUpFor(false) === "steer";
+  const followUpFor = (alternate: boolean) => resolveSuyuanFollowUp({ running: busy && !group && Boolean(bot), alternate, preferred: followUpDefault, canSteer }) ?? undefined;
+  const defaultFollowUp = followUpFor(false);
+  const steersNow = group ? canSteer : defaultFollowUp === "steer" || defaultFollowUp === "restart";
   const sendNames = fork.command ? { label: t("composer.command.forkDesc"), title: t("composer.command.forkDesc") }
+    : defaultFollowUp === "restart" ? { label: t("composer.queued.stopAndSend"), title: t("composer.queued.stopAndSend") }
     : sendLabels({ simple: !advanced, busy, canSteer: steersNow, name: busyName, sendLabel });
   const retryFailedSend = (failed: FailedComposerSend) => {
     const failedMode = failed.channelMode ?? "chat";
@@ -714,6 +716,7 @@ export function Composer({
     setChannelMode((current) => current === "goal" ? "chat" : "goal");
   };
   const goal = !group?.dm ? { on: effectiveChannelMode === "goal", onToggle: toggleGoal, solo: !group } : undefined;
+  const feishuVoice = useFeishuVoice({ enabled: !locked && !micShown, disabled: blocking || locked, compact: simpleDock, triggerClassName: advanced || singleRow ? "text-ink-secondary hover:bg-raised hover:text-ink" : SIMPLE_CONTROL, onSendText: (spoken) => send(followUpFor(false), spoken), onInsertText: (spoken) => editText(text ? `${text}${/\s$/.test(text) ? "" : " "}${spoken}` : spoken), onFocusInput: () => inputRef.current?.focus() });
 
   return (
     <div className={cn("pointer-events-none relative px-4", simpleDock ? "pb-4" : "pb-3")}>
@@ -779,7 +782,7 @@ export function Composer({
             data-composer-backdrop
             className={cn("pointer-events-none absolute -left-4 -right-4 bg-app", advanced ? "-bottom-3 top-1/2" : cn("top-0", simpleDock ? "-bottom-4" : "-bottom-3"))}
           />
-        <div ref={shellRef} data-tour="composer" data-look="composer" data-multiline={multiline ? "" : undefined} className={cn("@container/composer relative z-[1]", singleRow ? "flex items-end gap-2" : simpleDock ? cn(SIMPLE_COMPOSER, multiline ? "rounded-[18px]" : "rounded-[22px]") : cn("rounded-[18px] px-2 pb-2 pt-2.5", ELEVATED_COMPOSER))}>
+        <div ref={shellRef} data-tour="composer" data-look="composer" data-multiline={multiline ? "" : undefined} className={cn("@container/composer relative z-[1]", singleRow ? "flex items-end gap-2" : simpleDock ? cn(SIMPLE_COMPOSER, multiline ? "rounded-[18px]" : "rounded-[22px]") : cn("rounded-[18px] px-2 pb-2 pt-2.5", ELEVATED_COMPOSER), feishuVoice.active && "hidden")}>
         {singleRow && !locked && (
           <div className="flex shrink-0 items-center">
             <PhonePlus
@@ -951,9 +954,7 @@ export function Composer({
           </button>
         )}
         {!locked && <ComposerContextMenu bot={bot} group={group} members={members} className={cn(simpleDock ? "size-7" : "size-8", advanced || singleRow ? "text-ink-secondary hover:bg-raised hover:text-ink" : SIMPLE_CONTROL)} />}
-        {!locked && !micShown && (
-          <FeishuVoiceControl disabled={blocking || locked} compact={simpleDock} className={advanced || singleRow ? "text-ink-secondary hover:bg-raised hover:text-ink" : SIMPLE_CONTROL} onSendText={(spoken) => send(followUpFor(false), spoken)} onInsertText={(spoken) => setText(text ? `${text}${/\s$/.test(text) ? "" : " "}${spoken}` : spoken)} />
-        )}
+        {feishuVoice.trigger}
         {micShown && (
           <button
             onClick={toggleMic}
@@ -975,12 +976,13 @@ export function Composer({
         {(hasContent || sendIdle) && !locked && (
           <ComposerSendButton compact={simpleDock} waits={!fork.command && busy && !steersNow} label={sendNames.label} title={sendNames.title} look={sendIdle ? { ...slot.button, className: cn(slot.button.className, "opacity-40") } : slot.button}
             disabled={attachmentPending || sendIdle} onSend={(alternate) => send(followUpFor(alternate))} onChoose={send}
-            menu={!fork.command && followUpFor(false) ? { choices: followUpChoices(followUpDefault, canSteer), name: busyName, sendKey: sendLabel, alternateKey: alternateSendLabel(sendKey) } : undefined} />
+            menu={!fork.command && defaultFollowUp ? { choices: suyuanFollowUpChoices(followUpDefault, canSteer), name: busyName, sendKey: sendLabel, alternateKey: alternateSendLabel(sendKey) } : undefined} />
           )}
           </div>
         </div>
         </div>
         </div>
+        {feishuVoice.dock}
         </div>
       </div>
       <div className="pointer-events-auto">
