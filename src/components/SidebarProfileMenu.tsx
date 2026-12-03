@@ -62,7 +62,8 @@ import { cloudPlanLabel } from "@/lib/cloud-plan";
 import { shortcutLabel } from "./ShortcutHint";
 import { useAnnouncements } from "./announcements/use-announcements";
 import { useOtherServerName } from "@/lib/other-server";
-import { isOwnerOrAdmin, profileForSession, readSessionState, type SessionState } from "@/lib/session";
+import { isOwnerOrAdmin, lastSessionState, profileForSession, readSessionState, type SessionState } from "@/lib/session";
+import { keptHomeProfile } from "@/suyuan/home-cache";
 import {
   cloudPhoneDestination,
   phonePairingSettingsAction,
@@ -561,7 +562,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
   const update = desktopUpdate ?? elsewhereUpdate ?? serverUpdate;
   const [aboutOpen, setAboutOpen] = useState(false);
   const [signingOut, setSigningOut] = useState<"desktop" | "browser" | null>(null);
-  const [session, setSession] = useState<SessionState | null>(null);
+  const [session, setSession] = useState<SessionState | null>(() => lastSessionState());
   const triggerRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
@@ -572,7 +573,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
     return () => { active = false; };
   }, []);
 
-  const profile = profileForSession(state.config?.profile, session);
+  const profile = profileForSession(state.config?.profile ?? keptHomeProfile(), session);
   const name = profileLabel(profile);
   const remote = window.ogb?.remoteClient?.active === true;
   const besideRail = railShown(usePlaces());

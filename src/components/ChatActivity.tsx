@@ -4,7 +4,7 @@ import { Switch } from "./SettingsPrimitives";
 import { t } from "@/lib/i18n";
 import type { Message } from "@/state/store";
 import { useStoreDispatch } from "@/state/store-select";
-import { quietChat } from "@/suyuan/quiet-english";
+import { quietChat, useQuietChatVersion } from "@/suyuan/quiet-english";
 
 /** Advanced mode's "Chat activity": whether routine updates and finished tool entries show in the chat, kept on this device. */
 export interface ChatActivity {
@@ -30,9 +30,10 @@ function useVisibility(key: string) {
 export function useChatActivity(): ChatActivity {
   const [routines, toggleRoutines] = useVisibility("omb-advanced-chat-automation");
   const [tools, toggleTools] = useVisibility("omb-advanced-chat-tools");
-  // One object per pair of choices, so the chat's filtered list changes only when a switch does.
+  const quietVersion = useQuietChatVersion();
+  // One object per pair of choices (and Simple-mode filter version), so the chat's filtered list updates immediately.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- each toggle is fresh exactly when its value changes
-  return useMemo(() => ({ routines, tools, toggleRoutines, toggleTools }), [routines, tools]);
+  return useMemo(() => ({ routines, tools, toggleRoutines, toggleTools }), [routines, tools, quietVersion]);
 }
 
 /** The messages the chat draws: everything outside Advanced mode; there, without what the person hid. Anything that

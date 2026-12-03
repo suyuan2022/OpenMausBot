@@ -4,6 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#121212" />
+    <script>
+      try{var s=localStorage.getItem("omb-skin"),l={atelier:1,lagoon:1,linen:1,daylight:1,meadow:1,pop:1},d={midnight:1,foundry:1,graphite:1,dusk:1,halloween:1,diwali:1,aurora:1},k=l[s]||d[s]?s:matchMedia("(prefers-color-scheme: dark)").matches?"midnight":"daylight";document.documentElement.dataset.skin=k;if(l[k]){var m=document.querySelector('meta[name="theme-color"]');if(m)m.content="#ffffff";}}catch{}
+    </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="OpenMausBot" />

@@ -146,14 +146,14 @@ describe("suyuan-v2 thin-fork wiring", () => {
     expect(app).toContain("threadsShownNow()");
 
     expect(source("src/main.tsx")).toContain('import "@/suyuan/theme-color";');
-    // The reopen cover and the notification's chat run before the app's script loads: main.tsx imports them first.
-    expect(source("src/main.tsx")).toMatch(/^import "@\/suyuan\/boot";/m);
+    // The reopen cover, the notification's chat and the first list of bots run before the app's script loads: main.tsx imports them first.
+    expect(source("src/main.tsx")).toMatch(/^import \{ signedOutAtStart \} from "@\/suyuan\/boot";/m);
     expect(source("src/suyuan/boot.ts")).toContain('import "./last-frame";');
     expect(source("src/suyuan/boot.ts")).toContain("resumeOnPushTarget(location.search)");
     // Opened from a notification, the start's own return to the bot's main conversation stands aside for it.
     const store = source("src/state/store.tsx");
     expect(store).toContain('import { openingOnPush } from "@/suyuan/push-resume";');
-    expect(store).toContain("launched.current = true; if (openingOnPush()) return;");
+    expect(store).toContain("launched.current = true; if (openingOnPush() || listCoversChat()) return;");
     // The cover's chat is the transcript's role="log"; the connecting line it holds back is the loading page's.
     expect(source("src/components/ChatView.tsx")).toContain('role="log"');
     expect(source("src/App.tsx")).toContain('<main data-app-loading={loading.text} className="relative flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-3 bg-app text-ink-secondary">');
@@ -349,11 +349,15 @@ describe("suyuan-v2 thin-fork wiring", () => {
     expect(textarea).toContain("const { mirrorRef, syncScroll } = useMentionTextareaSync(inputRef, props.value, props.className);");
   });
 
-  it("keeps the bundle's hashed files on the device through the push worker, which answers nothing else", () => {
+  it("keeps the bundle's hashed files, app page, and single-user images on the device through the push worker, which answers nothing else", () => {
     const worker = source("public/suyuan-push-sw.js");
-    expect(worker).toContain('if (url.origin !== self.location.origin || !url.pathname.startsWith("/assets/")) return;');
+    expect(worker).toContain('if (url.origin !== self.location.origin) return;');
+    expect(worker).toContain('if (url.pathname.startsWith("/assets/")) return event.respondWith(assetFirst(event));');
+    expect(worker).toContain('if (isMediaUrl(url)) event.respondWith(mediaFirst(event));');
     expect(worker).toContain('if (request.method !== "GET") return;');
-    expect(worker.match(/respondWith\(/g)).toHaveLength(1);
+    // ...and the app's own page: a navigation to "/" and no other path (sign-in, the home screen, the API stay on the network).
+    expect(worker).toContain('if (request.mode === "navigate" && url.pathname === "/") return event.respondWith(pageFirst(event));');
+    expect(worker.match(/respondWith\(/g)).toHaveLength(3);
     for (const kept of ['addEventListener("install"', 'addEventListener("activate"', 'addEventListener("push"', 'addEventListener("notificationclick"']) expect(worker).toContain(kept);
     expect(source("src/suyuan/web-push.ts")).toContain('const WORKER = "/suyuan-push-sw.js";');
     // Those files are immutable because the server says so for every path under /assets/.
@@ -362,7 +366,7 @@ describe("suyuan-v2 thin-fork wiring", () => {
 
   it("loads every CSS overlay from the one frontend hook", () => {
     const hook = source("src/suyuan/use-suyuan.ts");
-    for (const sheet of ["chat-wrap", "keyboard-fit", "no-clutter", "no-zoom", "phone-code", "phone-tables", "quiet-rows", "quiet-status", "skill-burger", "steady-tables", "wide-replies"]) {
+    for (const sheet of ["chat-wrap", "keyboard-fit", "no-clutter", "no-zoom", "phone-code", "phone-tables", "quiet-rows", "quiet-status", "skill-burger", "smooth-scroll", "steady-tables", "wide-replies"]) {
       expect(hook).toContain(`import "./${sheet}.css";`);
     }
     // no-clutter.css hides the 「之前的消息」 card and, on a phone, the composer's context ring by these markers.
@@ -383,6 +387,75 @@ describe("suyuan-v2 thin-fork wiring", () => {
     expect(source("src/styles.css")).toMatch(/\[data-chat-bubble="simple"\],\n\.chat-md :is\(p, li, blockquote\) \{\n\s*text-wrap: pretty;/);
     expect(source("src/suyuan/chat-wrap.css")).toMatch(/:root \[data-chat-bubble="simple"\],\n:root \.chat-md :is\(p, li, blockquote\) \{\n\s*text-wrap: wrap;/);
     expect(source("src/suyuan/skill-burger.css")).toMatch(/\.burger-layers > li \{\n\s*flex-shrink: 0;/);
+    // smooth-scroll.css replaces the scrollable WebKit top-fade mask with a header gradient so iOS does not flash black tiles.
+    const smoothScroll = source("src/suyuan/smooth-scroll.css");
+    expect(smoothScroll).toContain(":root .glass-scroller[data-top-fade]");
+    expect(smoothScroll).toContain("-webkit-mask-image: none;");
+    expect(smoothScroll).toContain(":root .glass-bar[data-chathead-float]::before");
+    // Cold-start speedups: slim unopened tails (bots + groups), defer heavy peripherals after chat, gate inbox on hydrated.
+    expect(source("server/routes/threads.ts")).toContain("slimTailPage(heldTail(");
+    expect(source("src/state/store.tsx")).toContain("loadPrioritizedSnapshot(");
+    // A snapshot the stream's hello has already superseded leaves the heavy lists to the next one; the first mount does
+    // not wait on /api/brand once this browser has seen the default brand.
+    expect(source("src/state/store.tsx")).toContain("}, () => alive, normalizeSnapshotFailure, () => rehydrateRequested);");
+    expect(source("src/main.tsx")).toContain("void Promise.all([brandBeforeMount(bootstrapBrand()), chooseRoot(), pageLanguage])");
+    // The chat's window: a newest page with next to nothing to draw fills itself from the pages before, and an older
+    // page landing on a full window does not take the rows a reader went back down to.
+    const viewport = source("src/hooks/use-transcript-viewport.ts");
+    expect(viewport).toContain("!followRef.current || fills.current >= MAX_FILL_PAGES) return;");
+    expect(viewport).toContain("if (cut && lastInView() >= bounds.end!) bounds = { start: window.start + added, end: window.end === null ? null : window.end + added };");
+    expect(source("src/App.tsx")).toContain("useInboxLoader(`${inboxVersion(state.bots) ?? \"\"}|${needsYou}`, state.hydrated === true);");
+  });
+
+  it("opens a phone on its list of bots, from what the list showed last, with one list read and one page read (12-03)", () => {
+    // The list is the app's drawer: open from the start on a phone, closed only by the person (src/suyuan/phone-home.ts).
+    const drawer = source("src/hooks/use-bot-list-drawer.ts");
+    expect(drawer).toContain("const [homeFirst] = useState(opensOnHome);");
+    expect(drawer).toContain("const [open, setOpen] = useState(homeFirst);");
+    expect(drawer).toContain("noteListOpen(open);");
+    expect(drawer).toContain("if (homeFirst && !acted.current) return;");
+    // A chat under the list is not being read: nothing marks it read, and a reply there still buzzes the phone.
+    const store = source("src/state/store.tsx");
+    expect(store).toContain("markVisibleBotThreadsRead(stateRef.current, bot, document.hasFocus() && !listCoversChat(), (_path");
+    expect(store).toContain("markVisibleGroupThreadsRead(stateRef.current, group, document.hasFocus() && !listCoversChat());");
+    expect(source("src/hooks/use-read-shown-chat.ts")).toContain("if (selectedId && !listCoversChat() && newChat?.botId !== selectedId");
+    expect(source("src/suyuan/use-web-push.ts")).toContain("const viewing = endpoint && present && !covered ? visibleNotificationThread(state) : null;");
+    // The first state is the kept list; it is kept from the shell and forgotten with the session.
+    expect(store).toContain("withKeptHome(withRememberedTrayPin(restoreBotSettingsSection(initialState)))");
+    expect(source("src/suyuan/use-suyuan.ts")).toContain("keepHome(latest.current)");
+    expect(source("src/main.tsx")).toMatch(/if \(session\.kind === "unauthenticated"\) \{\n\s*signedOutAtStart\(\);/);
+    const boot = source("src/suyuan/boot.ts");
+    expect(boot).toContain('if (location.pathname === "/pair") { forgetHome(); forgetMediaCache(); }');
+    expect(boot).toMatch(/export function signedOutAtStart\(\): void \{\n\s*dropBootSnapshot\(\);\n\s*forgetHome\(\);/);
+    expect(source("src/suyuan/last-frame.ts")).toMatch(/export function noteAppGone\(\): void \{\n\s*appShown = false;\n\s*forget\(\);\n\s*forgetHome\(\);/);
+    // No frozen picture of the last chat on a phone: none is kept, none is shown.
+    expect(source("src/suyuan/last-frame.ts")).toContain("if (narrow()) return forget();");
+    // The list is asked for as the page starts and taken as the app's first snapshot; the first load does not wait for
+    // the stream's hello, and the stream resumes from the list's cursor instead of asking for a second list.
+    expect(boot).toContain("startBootSnapshot();");
+    const snapshot = source("src/state/chat-snapshot.ts");
+    expect(snapshot).toContain("const path = snapshotPath(current().selectedId, resumeId), onList = listFirst();");
+    expect(snapshot).toContain("await (takeBootSnapshot<ChatSnapshot>(path, read) ?? read<ChatSnapshot>(path))");
+    expect(snapshot).toContain("if (onList || !shortHeld(owner) || filled.has(owner.threadId)) break;");
+    expect(store).toContain("const hydrationFallback = setTimeout(firstHydration(hydrate, () => alive), firstHydrationDelay(1_000));");
+    expect(store).toContain("const stopLive = openLiveFromBoot((since) => openLiveEvents({ since,");
+    expect(source("src/lib/live-events.ts")).toContain("let cursor: string | null = handlers.since ?? null;");
+    const threads = source("server/routes/threads.ts");
+    expect(threads).toContain('if (deps.streamCursor) res.setHeader("x-suyuan-cursor", deps.streamCursor());');
+    expect(source("server/index.ts")).toContain("streamCursor: () => `${STREAM_ID}:${lastSeq}`,");
+    // One answer holds enough rows Simple mode draws, for an open conversation in the list and for a conversation's page.
+    expect(snapshot).toContain("/messages?limit=${MESSAGE_PAGE_SIZE}${visibleFloor()}`");
+    expect(source("src/state/message-history.ts")).toContain("&before=${encodeURIComponent(before)}${visibleFloor()}`");
+    expect(threads).toContain("fillVisible(messagePage(threadId, limit), limit === undefined ? undefined : minVisible, (id, size) => messagePageBefore(threadId, id, size))");
+    expect(threads).toContain("return page ? json(res, 200, fillVisible(page, minVisible, older))");
+    expect(threads).toContain("return json(res, 200, fillVisible(messagePage(threadId, limit ?? DEFAULT_PAGE), minVisible, older));");
+    // The lean list leaves settled threads out, and the page reads them back once the list is on screen.
+    expect(threads).toContain(".map((bot) => (lean ? leanBot(bot) : bot)),");
+    expect(threads).toContain('if (method === "GET" && path === "/api/suyuan/bot-tasks") {');
+    expect(source("src/suyuan/use-suyuan.ts")).toContain("useLeanTasks(state, dispatch);");
+    // The page and the server tell "hidden in Simple mode" with one function.
+    expect(source("src/suyuan/quiet-english.ts")).toContain('import { isQuietSimpleRow } from "../../shared/suyuan/quiet-rows";');
+    expect(source("server/suyuan/visible-page.ts")).toContain('import { isQuietSimpleRow, type QuietRow } from "../../shared/suyuan/quiet-rows.ts";');
   });
 
   it("keeps DOM selectors required by retained CSS overlays intact", () => {
@@ -415,6 +488,10 @@ describe("suyuan-v2 thin-fork wiring", () => {
     expect(presence).toContain('<span className="turn-phrase turn-phrase-quiet relative grid min-w-0" title={hover}');
     expect(presence).toContain("data-turn-status");
     expect(presence).toContain('className={cn("turn-now-chevron", open && "rotate-180")}');
+    // A shape avatar draws its own three dots while thinking: Simple mode's line leaves it out, found by these two marks.
+    expect(presence).toContain('data-turn-simple={simple ? "" : undefined}');
+    expect(source("src/components/ObjectAvatar.tsx")).toContain("data-object-body={definition.id}");
+    expect(source("src/suyuan/quiet-status.css")).toContain(".turn-presence[data-turn-simple] [data-object-body] {\n  display: none;");
   });
 
   it("wires Tongyi Tingwu realtime voice-to-text, Feishu voice dock, and stop-and-send default", () => {

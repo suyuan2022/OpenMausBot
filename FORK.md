@@ -18,7 +18,7 @@
 | 自建网页推送（Web Push） | 闭源 iOS App 无法自托管推送；Safari PWA 收通知，撤销设备时退订 | `public/suyuan-push-sw.js`、`server/suyuan/web-push*.ts`、`src/suyuan/*web-push*` | 可问上游 |
 | 关闭投机预总结 | 默认 `OMB_WARM_SUMMARY=0`，防抢跑折叠丢上下文，其余交上游原生 | `server/suyuan/register.ts` | 仅自用 |
 | ACP 额外目录穿透 | 让 Antigravity 等非 Claude 引擎读工作区与共用技能并隔离会话键 | `server/suyuan/acp-extra-dirs.ts` | 候选提 PR |
-| 附件缓存与接入小修 | 图片长缓存省带宽；Codex 别名；`screenMcpServers` 防钉浏览器；热重载 | `server/suyuan/attachment-cache.ts`、`codex-official-alias.ts`、`screen-mcp.ts`、`config-reload*.ts` | 缓存候选提 PR |
+| 附件缓存与接入小修 | 单人模式图片/头像长缓存 + SW 1GB 本地缓存池省带宽；Codex 别名；`screenMcpServers`；热重载 | `server/suyuan/attachment-cache.ts`、`public/suyuan-push-sw.js`、`codex-official-alias.ts`、`config-reload*.ts` | 缓存候选提 PR |
 | 自动化汇报与触发增强 | 定时/派活首轮立即汇报与恢复；纯文本免模型提醒、`check_first`、`run_with` | `server/suyuan/automation-report-turns.ts`、`plain-reminder.ts`、`check-first.ts`、`run-with.ts` | 仅自用 |
 | 停轮、中文喊停与切模型 | 喊停不连坐队友；中文停手口令防抢答；派活单次指定 `model_selection` | `server/suyuan/stop-turn-only.ts`、`chinese-stop.ts`、`handoff-model.ts` | 仅自用 |
 | Chief 只读队友对话 | Chief（荔枝）用 `team_threads` / `team_thread_read` 只读队友进展 | `server/suyuan/chief-read-*.ts`、`thread-facts.ts` | 仅自用 |
@@ -26,16 +26,17 @@
 | 精简收件箱（Inbox） | 只留待处理与未读；屏幕露出即清、同定时任务新顶旧、多设备实时同步、手机右上角图标按钮、整屏页与左滑标完成、后台双向已读与中文空态 | [docs/suyuan/inbox.md](docs/suyuan/inbox.md) | 仅自用 |
 | 手机排版与表格稳定 | 宽排气泡、表格稳定与独立整宽卡片、防撑宽、未读分割线即时标记；往上翻时上方图片加载变高不再把画面挤走（11-26） | `src/suyuan/wide-replies.css`、`steady-tables.css`、`table-plate.ts`、`divider-seen.ts`、`steady-images.ts` | `steady-tables` 候选提 PR |
 | 手机手势与控件开关 | 键盘贴合、右滑返回（11-26 放宽：左边 44 像素内起手、斜 60° 内都算）、禁整页缩放、默认隐藏语音钮与任务步骤卡片（可开） | `src/suyuan/keyboard-fit.*`、`swipe-back.ts`、`no-zoom.*`、`voice-button.ts`、`skill-burger.*` | 仅自用 |
-| 手机列表（11-25 他点名要回） | 置顶和主控并排成方块、长按出菜单；按最新消息排（含行上显示的另开对话）；时间写昨天/星期/日期；干活不挂点、只剩未读绿点；行尾不挂模型标识 | `src/suyuan/hero-pins.ts`、`HeroTiles.tsx`、`list-order.ts`、`list-clock.ts`、`quiet-dots.ts`、`quiet-rows.css`、`tile-menu.ts`、`scripts/suyuan/vite-list-clock.ts` | 仅自用 |
-| 打开快、落在最新 | 重开先盖上次画面再无缝接上；点通知直接开那个对话，不先经过上次的；打开对话一律落在最新一条；从干活的 bot 切过来不带「工作中」行淡出（11-26） | `src/suyuan/boot.ts`、`last-frame.ts`、`push-resume.ts`、`open-at-latest.ts`、`TurnPresence.tsx` | 仅自用 |
-| 简洁聊天显示 | 英文过程句不显示（11-15 定保留；按轮判断，群聊同样，附件、置顶、链接表格留着）；中文标点贴星号的加粗补成加粗；干活只剩三个点；群聊名居中浮起；一家一对话下不出现顶栏「+」、收件箱不写「在 主对话标题」 | `src/suyuan/quiet-english.ts`、`cjk-strong.ts`、`quiet-status.css`、`home.ts`、`even-sides.ts`；小补丁见 `wiring.test.ts` | `cjk-strong` 候选提 PR |
+| 手机列表（11-25 他点名要回） | 置顶和主控并排成方块、长按出菜单；按最新消息排；时间写昨天/星期/日期；干活不挂点、只剩未读绿点；行尾不挂模型；手机端上次点开的会话不变灰底 | `src/suyuan/hero-pins.ts`、`HeroTiles.tsx`、`phone-tiles.css`、`list-order.ts`、`list-clock.ts`、`quiet-dots.ts`、`quiet-rows.css` | 仅自用 |
+| 打开快、落在最新 | 电脑重开先盖上次画面再无缝接上；点通知直接开那个对话，不先经过上次的；打开对话一律落在最新一条；从干活的 bot 切过来不带「工作中」行淡出（11-26） | `src/suyuan/boot.ts`、`last-frame.ts`、`push-resume.ts`、`open-at-latest.ts`、`TurnPresence.tsx` | 仅自用 |
+| 手机冷启动直达首页、一次往返 | 12-03 他问重开为什么进上次对话还卡很久：手机落在列表且先出上次的列表，启动并行拉列表不再拉第二遍，列表瘦身，打开对话一次请求填满屏 | [`docs/suyuan/phone-cold-start.md`](./docs/suyuan/phone-cold-start.md) | 仅自用 |
+| 简洁聊天显示 | 英文过程句不显示（11-15 定保留；按轮判断，群聊同样，附件、置顶、链接表格留着）；中文标点贴星号的加粗补成加粗；干活只剩一组点（含形状头像）；群聊名居中浮起；一家一对话下不出现顶栏「+」、收件箱不写「在 主对话标题」 | `src/suyuan/quiet-english.ts`、`cjk-strong.ts`、`quiet-status.css`、`home.ts`、`even-sides.ts`；小补丁见 `wiring.test.ts` | `cjk-strong` 候选提 PR |
 | 收掉几处多余 | 聊天顶上「之前的消息」卡片和压缩摘要卡片（含「开个新对话」）不再出现，压缩照常；输入框旁的上下文用量仪表盘按钮在手机与电脑端均隐藏（11-26 手机、12-01 电脑圈出要去掉） | `src/suyuan/no-clutter.css` | 仅自用 |
 | 中文语言包补齐 | 界面不再冒英文；统一叫法（机器人、主控机器人、对话、定时任务、列表、任务步骤卡） | `src/locales/zh.json`、`src/suyuan/zh-complete.suyuan.test.ts` | 候选提 PR |
 | Gemini 思考过滤与断连重试 | Antigravity 机器人写进回复的英文思考只留正文（同 v1，只在服务端存回复时处理，别的机器人和共用的显示过滤不碰）；Argon 不给高档思考；Antigravity 临时断连或 502 等 1.5 秒重试一次，已动手、已出字或服务端说明了原因的不重发，证书错误不算临时 | `shared/suyuan/thought-leak.ts`、`server/suyuan/argon-thinking.ts`、`acp-resilience.ts` | 仅自用 |
 | 补发历史不带旧图 | 新开会话补发历史时，旧图只写成「他在这条发过图、文件在这、要看自己打开」，不再塞进这一轮（上游会重新附上，真 Claude 实测图旁写明「旧图」仍会当成刚发的）；bot 重新打开他发过的图不再当回图挂出（11-27 荔枝把昨天的图当成刚发的，还让他重发） | `server/suyuan/replay-images.ts` | 候选提 PR |
-| 网页提速与顺滑度优化 | 主端口 br/gzip 与静态缓存（首屏 4.9→1.2MB）、SW 缓存 `/assets/*`、中文流式即显、关公网 24 页预加载、释放 3 处阻塞触摸监听、输入框缓存排布与收窄页面监听 | `server/suyuan/http-compress.ts`、`src/suyuan/live-stream-cut.ts`、`mention-textarea-sync.ts`、`preload-screens.ts` | 压缩与中文流式候选提 PR |
+| 网页提速与顺滑度优化 | 压缩缓存、SW 缓壳/脚本/1GB 图片、首绘前贴皮肤消黑闪、去滚动遮罩+14px 轻顶边、视窗滤隐身工具行防白屏跳底漏段、首屏分流瘦身与不等品牌应答 | `http-compress.ts`、`slim-tail.ts`、`smooth-scroll.css`、`fast-hydrate.ts`、`brand-soon.ts`、`index.html` | 压缩与滚动稳定候选提 PR |
 | 飞书式原生语音转文字 | 点麦克风切出「左键盘 + 中右宽条『按住 说话』」底栏，按住深蓝气泡实时出字、上滑取消、松手二遍整理确认后点 ✓ 发送（留语音模式，填入输入框切回键盘）；优先火山豆包流式 2.0 + 热词自学习与撤销 | `server/suyuan/volc-asr.ts`、`asr-vocab.ts`、`tingwu-asr.ts`、`src/suyuan/FeishuVoice.tsx` | 仅自用 |
-| 回复中默认停止并发送 | 不支持中途插话的 1:1 引擎（如 Antigravity）在回复中发消息默认直接走 `restart` 停止当前轮次并发送，不再落队列等手动点「停止并发送」；Ctrl/⌘ 或发送下拉仍可切排队 | `src/suyuan/follow-up.ts` | 仅自用 |
+| 回复中默认停止并发送 | 不支持中途插话的 1:1 引擎（如 Antigravity）在回复中发消息默认走 `restart` 自动停轮并发送，等待上轮收尾期间不再闪出「停止并发送」灰条，消息直接留聊天中；Ctrl/⌘ 或发送下拉仍可切排队 | `src/suyuan/follow-up.ts`、`server/steer-queue.ts` | 仅自用 |
 
 ## 硬红线与仓库外依赖
 
@@ -47,6 +48,7 @@
   - **2026-11-26，深度研究头像**：表情「思考」在菱形这类头像上一直显示成三个点，改回默认（备份 `bots.json.bak-20261126-deep-research-face`）；虚拟机加 `~/.openmausbot-releases/desk-app-host`（内容 `macbook`），删掉即停用装完重开。
   - **2026-11-26，北京中转机隧道保活**：`bj-relay` 加 `/etc/ssh/sshd_config.d/60-tunnel-keepalive.conf`（ClientAliveInterval 15×3），防虚拟机断线后死会话占住 18799/18813 致 `bot.tokenic.cn` 打不开；撤销删该文件后 `systemctl reload ssh`。
   - **2026-12-01，豆包流式 2.0 语音凭证**：虚拟机 `~/.config/bean-inbox/volc-asr.json`（权限 `0600`，不入库），供飞书式语音转文字连火山豆包流式 2.0；删掉即自动回退通义听悟。
+  - **2026-12-03，固定测试环境 `test.bot.tokenic.cn`**：DNSPod 加 A 记录指 `82.157.117.245`，`bj-relay` 配 Nginx+Certbot，虚拟机常驻 `com.lizhi.omb-test-serve`/`com.lizhi.omb-test-bj-relay`（`~/.openmausbot-test`，禁用定时任务与推送）；`scripts/suyuan/deploy-test.sh` 一键同步。
 
 ## 上游同步与跳过清单
 
@@ -59,16 +61,7 @@
 
 ## 等夙愿真机确认
 
-- `[2026-11-24]` **`.68` 手机整屏收件箱**：点收件箱盖住整屏、关掉回 bot 列表，只有点条目才进对话；上线后待确认手感。
-- `[2026-11-24]` **iPhone 带表格对话是否仍卡顿**：`.67` 已恢复表格整宽卡片，待真机确认。
-- `[2026-11-25]` **打开快、落在最新**：重开盖上次画面、点通知直达、打开对话落在最新（副本实测重开 0.26 秒出画面）；`.70` 已上线，待日常使用确认手感。
-- `[2026-11-25]` **手机列表与简洁聊天恢复项**：置顶并排、按最新排、日期时间、圆点、英文过程句、中文加粗、三个点、群聊胶囊、侧滑放宽（11-26 测试版他试过说好用）；`.70` 已上线，待日常使用确认。
-- `[2026-11-25]` **Gemini 思考过滤与 502 重试**：上线后看 Antigravity 机器人的回复不再夹英文思考、偶发 502 先自动重试。
-- `[2026-11-27]` **补发历史不带旧图**：上线后看 bot 新开会话时不再把旧图当成他刚发的，回复底下不再挂他自己发过的图。
-- `[2026-11-30]` **收件箱看到即清、多设备同步与手机左滑标完成**：看对话露出消息即清、同定时任务新汇报顶旧、多设备实时同步、手机左滑单条标完成；测试链接已真机试用，`.76` 已上线，待日常使用确认。
-- `[2026-12-01]` **网页提速与手机顺滑度优化**：确认真机 iPhone 上左缘右滑抽屉和收件箱左滑是否锁住纵向滚动、SW 缓存接管 `/assets/*` 后的冷启动快慢，以及中文流式回复和打字跟手度。
-- `[2026-12-01]` **飞书式语音转文字、热词自学习与界面收口**：确认真机 iPhone（`https://bot.tokenic.cn`）上按住说话、上滑取消、松手二遍纠错后点 ✓ 发送、改错字自动收录与撤销，以及右上角收件箱图标按钮和隐藏上下文仪表盘。
-- `[2026-12-02]` **飞书式语音底栏与回复中默认停止并发送**：确认真机上点麦克风切出「左键盘 + 宽条『按住 说话』」的手感、切回键盘即时聚焦，以及 Antigravity 机器人回复中发消息直接触发停止并发送。
+- `[2026-12-03]` **正式服上线后日常复核**：确认正式服上 Antigravity 回复中发消息触发默认停止并发送不再闪「停止并发送」灰条、后续发版时 iPhone 主屏幕 App 自动切新版、以及 1 GB 本地图片缓存长期使用的稳定性。
 
 ## 近期要做
 
@@ -84,6 +77,7 @@
 
 ## 已定论与退场记录
 
+- **手机重开盖上次对话的静止画面（2026-12-03 退场）**：真机上这张点不动的画面挡 3.5 到 4 秒，掀开时滚动位置还会跳。窄窗口不再保存和显示它，改为先出上次的机器人列表（真状态，可点可滑）；宽窗口保留。
 - **补发旧图旁加出处说明（2026-11-27 退场）**：`.73` 在每张旧图前紧挨一句「来自哪条旧消息、不是这次发的」，真 Claude 实测 3 次仍 1 次当成刚发的，`.74` 改为不带图、只留文件路径。别再用旁注的办法修。
 - **聊天顶栏保持无底色（2026-11-26 定）**：做过实色底加细线（Gemini 第 4 组 A），他看对比图说要现在这样：顶上没底色、内容从名字后面穿过去渐淡。他嫌「虚化」的是绿色原生 App 的磨砂顶栏，不是网页版。
 - **不做改名对外分发（2026-11-24 定调）**：T3 线程「老板个人助理私教定位与方案评估」已给出结论——不走删 `enterprise/` 改名对外维护发行版，本改造版只自用与演示；私教走定制服务。

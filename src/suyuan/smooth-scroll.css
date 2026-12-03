@@ -1,0 +1,29 @@
+/* suyuan fork (12-02, 12-03): iOS Safari drops composited scroll tiles (brief black flashes and sustained blank screens)
+   when `-webkit-mask-image` sits directly on an `overflow-y: auto` momentum scroller (`.glass-scroller[data-top-fade]`),
+   especially during window steps and scrollTop anchoring. Remove the mask from the scroller itself and keep only a tiny
+   14px top-edge feather under the status bar so content scrolling beside the floating pill stays completely clear. */
+:root .glass-scroller[data-top-fade] {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+:root .glass-bar[data-chathead-float]::before,
+:root[data-skin="aurora"] main.bg-app .glass-bar[data-chathead-float][data-glass-fade]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 14px;
+  z-index: -1;
+  pointer-events: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  -webkit-mask-image: none;
+  mask-image: none;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--color-app) 85%, transparent) 0%,
+    transparent 100%
+  );
+}

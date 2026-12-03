@@ -101,7 +101,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   useTeamChats(state.config);
   const needsYou = needsYouVersion(state.bots, state.groups, state.notifications);
   useTeamPeopleLoader(state.config, needsYou);
-  useInboxLoader(`${inboxVersion(state.bots) ?? ""}|${needsYou}`);
+  useInboxLoader(`${inboxVersion(state.bots) ?? ""}|${needsYou}`, state.hydrated === true);
   useEffect(() => { refreshPublishedApps(); }, []);
   const inboxReady = useInboxReady();
   const inboxPanel = useInboxPanel();

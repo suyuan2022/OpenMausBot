@@ -43,6 +43,8 @@ export interface LiveEventsHandlers {
   onFrame: (frame: LiveFrame) => void;
   /** The transport commits the new cursor only after this resolves true. */
   onSnapshotRequired: () => Promise<boolean>;
+  /** suyuan fork: the cursor of a snapshot read before the stream opened; the first connection resumes from it (src/suyuan/boot-snapshot.ts). */
+  since?: string | null;
   onOpen?: () => void;
   onError?: () => void;
   staleMs?: number;
@@ -212,7 +214,7 @@ export function openLiveEvents(
   let sourceScreens = screensWanted();
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryAttempt = 0;
-  let cursor: string | null = null;
+  let cursor: string | null = handlers.since ?? null;
   let lastHeardAt = platform.now();
   let snapshotGeneration = 0;
   let pendingSnapshot: {

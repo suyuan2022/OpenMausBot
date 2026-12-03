@@ -61,6 +61,18 @@ describe("reading the first snapshot", () => {
       expect((await readChatSnapshot(() => ({ selectedId: "a" }), undefined, failing as never)).bots[0]!.messages).toHaveLength(SNAPSHOT_TAIL);
     }
   });
+
+  it("fills a tailed group when that room is the conversation opening, and tracks tailed groups for later expansion", async () => {
+    const groupTail = {
+      id: "g1", threadId: "g1-t", name: "买鞋", messages: thread("g1-t", 400).slice(-SNAPSHOT_TAIL), hasMore: true,
+    } as never;
+    const read = vi.fn(async (path: string) => path.startsWith("/api/bots?")
+      ? { bots: [tailOf("a")], groups: [groupTail] }
+      : { messages: thread("g1-t", 400).slice(-200), hasMore: true, activeLeafId: "g1-t-399" });
+    const snapshot = await readChatSnapshot(() => ({ selectedId: "" }), "g1", read as never);
+    expect(read.mock.calls.map(([path]) => path)).toEqual([`/api/bots?messages=200&tail=${SNAPSHOT_TAIL}&open=g1`, "/api/threads/g1-t/messages?limit=200"]);
+    expect(snapshot.groups?.[0]!.messages).toHaveLength(200);
+  });
 });
 
 class FixtureEventSource {

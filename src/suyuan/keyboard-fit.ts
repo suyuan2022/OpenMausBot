@@ -5,6 +5,8 @@
 // keyboard is up it is laid out on exactly the part of the page that shows (keyboard-fit.css), however far iOS pushed. The
 // header stays, the messages get shorter with their end still on the box, and the box sits on the keyboard, as in WeChat.
 
+import { noteSteadyScroll } from "./steady-images";
+
 /** Anything shorter than this is not the keyboard: a bar sliding in, the address bar. */
 export const KEYBOARD_MIN_PX = 120;
 /** A keyboard that got this much shorter is still the same keyboard: WeChat's is 409 or 426px from one moment to the next. */
@@ -52,7 +54,10 @@ export function installKeyboardFit(win: Window = window): () => void {
         root.style.setProperty("--keyboard-room", `${next}px`);
       }
       room = next;
-      for (const [el, gap] of chats) el.scrollTop = el.scrollHeight - el.clientHeight - gap;
+      for (const [el, gap] of chats) {
+        el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight - gap);
+        noteSteadyScroll(el, el.scrollTop);
+      }
     }
     if (room === null) return;
     // iOS may also push the page, by any amount and at any moment: 409px, 352px, nothing, 34px on a change of keyboard.

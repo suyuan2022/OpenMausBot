@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { noteThreadsShown } from "./home";
-import { allEnglish, endsShown, noteUnreadLine, quietChat, quietLive, withoutEnglishSteps } from "./quiet-english";
+import { allEnglish, endsShown, noteAdvancedMode, noteShowToolCalls, noteUnreadLine, quietChat, quietLive, withoutEnglishSteps } from "./quiet-english";
 
 const person = (id: string, text: string) => ({ id, role: "user", kind: "text", text });
 const bot = (id: string, text: string) => ({ id, role: "bot", kind: "text", text });
@@ -134,5 +134,35 @@ describe("quietChat", () => {
     noteThreadsShown(true);
     expect(quietLive("Checking the files.")).toBe(false);
     expect(endsShown([running[0]!], running)).toBe(false);
+  });
+
+  it("drops unrendered Simple-mode activity, digest, compaction and reaction rows from the viewport window unless showToolCalls is enabled", () => {
+    noteThreadsShown(false);
+    noteShowToolCalls(false);
+    const messages = [
+      person("p1", "买个台灯"),
+      { id: "a1", role: "bot", kind: "activity", tool: { name: "Bash", ok: true } },
+      { id: "a2", role: "bot", kind: "activity", tool: { name: "Read", ok: true } },
+      { id: "d1", role: "bot", kind: "digest" },
+      { id: "c1", role: "bot", kind: "compaction" },
+      { id: "c2", role: "bot", kind: "compaction", compaction: { fresh: true } },
+      { id: "r1", role: "user", kind: "text", reaction: { targetMessageId: "p1", emoji: "👍" } },
+      { id: "v1", role: "bot", kind: "activity", dataResult: { sheet: "s1" } },
+      { id: "v2", role: "bot", kind: "activity", relay: true, tool: { name: "Relay", ok: true } },
+      bot("b1", "选了三款台灯。"),
+    ];
+    try {
+      expect(ids(quietChat(messages))).toEqual(["p1", "c2", "v1", "v2", "b1"]);
+      expect(endsShown([messages[0]!], [messages[0]!, messages[1]!, messages[2]!])).toBe(true);
+      expect(endsShown([], [messages[1]!, messages[2]!])).toBe(true);
+      noteAdvancedMode(true);
+      expect(endsShown([], [messages[1]!, messages[2]!])).toBe(false);
+      noteAdvancedMode(false);
+      noteShowToolCalls(true);
+      expect(ids(quietChat(messages))).toEqual(["p1", "a1", "a2", "d1", "c2", "v1", "v2", "b1"]);
+    } finally {
+      noteAdvancedMode(false);
+      noteShowToolCalls(false);
+    }
   });
 });

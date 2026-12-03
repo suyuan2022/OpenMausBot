@@ -43,6 +43,13 @@ export function rememberedTeamSignIn(): string | null {
   try { return globalThis.localStorage?.getItem(TEAM_SIGN_IN_KEY) ?? null; } catch { return null; }
 }
 
+let rememberedSession: SessionState | null = null;
+
+/** The last authenticated session read in this page load, so mounted menus render immediately without an extra round trip. */
+export function lastSessionState(): SessionState | null {
+  return rememberedSession;
+}
+
 export async function readSessionState(fetchImpl: typeof serverFetch = serverFetch): Promise<SessionState> {
   let res: Response;
   try {
@@ -53,11 +60,12 @@ export async function readSessionState(fetchImpl: typeof serverFetch = serverFet
   const body: unknown = await res.json().catch(() => ({}));
   const record = Object(body) as Record<string, unknown>;
   if (res.status === 401 || res.status === 403) {
+    rememberedSession = null;
     return { kind: "unauthenticated", error: typeof record.error === "string" ? record.error : `${res.status}` };
   }
   if (!res.ok) return { kind: "unreachable", error: `${res.status} ${res.statusText}` };
   if (record.kind === "session" && typeof record.id === "string") {
-    return {
+    const state: SessionState = {
       kind: "session",
       id: record.id,
       label: typeof record.label === "string" ? record.label : "",
@@ -72,8 +80,12 @@ export async function readSessionState(fetchImpl: typeof serverFetch = serverFet
         openedThreads: Array.isArray(record.openedThreads) ? record.openedThreads.filter((id): id is string => typeof id === "string") : [],
       } : {}),
     };
+    rememberedSession = state;
+    return state;
   }
-  return record.trust === "service" ? { kind: "loopback", trust: "service" } : { kind: "loopback" };
+  const state: SessionState = record.trust === "service" ? { kind: "loopback", trust: "service" } : { kind: "loopback" };
+  rememberedSession = state.trust === "service" ? null : state;
+  return state;
 }
 
 function teamSessionOf(value: unknown): TeamSession | null {

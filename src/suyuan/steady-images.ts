@@ -10,6 +10,26 @@ export const SCROLLER = ".glass-scroller";
 /** AttachmentThumbnail's box, and any picture in a chat (a reply's markdown, a widget) outside one. */
 const WATCHED = "span.group\\/image, img";
 
+const STEADY_WINDOW_MS = 120;
+const recentSteady = new WeakMap<Element, { top: number; at: number }>();
+
+/** Remember a scrollTop write made by image-height compensation so the viewport's scroll handler does not mistake it
+ * for the reader scrolling downward (which would flip movingDown and pull the window back toward the latest rows). */
+export function noteSteadyScroll(scroller: Element, top: number): void {
+  recentSteady.set(scroller, { top, at: Date.now() });
+}
+
+/** True when `scrollTop` matches a recent height compensation on `scroller`. */
+export function isSteadyScroll(scroller: Element, scrollTop: number): boolean {
+  const entry = recentSteady.get(scroller);
+  if (!entry) return false;
+  if (Date.now() - entry.at > STEADY_WINDOW_MS) {
+    recentSteady.delete(scroller);
+    return false;
+  }
+  return Math.abs(entry.top - scrollTop) <= 2;
+}
+
 const isWatched = (el: Element): boolean =>
   el.tagName === "IMG" || (el.tagName === "SPAN" && el.classList.contains("group/image"));
 
@@ -17,7 +37,7 @@ const isWatched = (el: Element): boolean =>
 export function steadyScroll(scroller: Element, box: Element, delta: number): number | null {
   if (delta === 0) return null;
   if (box.getBoundingClientRect().top >= scroller.getBoundingClientRect().top) return null;
-  return scroller.scrollTop + delta;
+  return Math.max(0, scroller.scrollTop + delta);
 }
 
 export function installSteadyImages(): () => void {
@@ -34,7 +54,10 @@ export function installSteadyImages(): () => void {
       const scroller = box.closest(SCROLLER);
       if (!scroller) continue;
       const top = steadyScroll(scroller, box, height - before);
-      if (top !== null) scroller.scrollTop = top;
+      if (top !== null) {
+        scroller.scrollTop = top;
+        noteSteadyScroll(scroller, scroller.scrollTop);
+      }
     }
   });
   const observeBox = (box: Element) => {

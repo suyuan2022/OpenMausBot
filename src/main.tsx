@@ -22,8 +22,9 @@ import { signInGateShown } from "./lib/sign-in-gate";
 import { startDesktopLaunchMarks } from "./lib/launch-marks";
 import { serverFetch } from "./lib/relay-server";
 import "./styles.css";
-import "@/suyuan/boot"; // suyuan fork: reopen on the last screen, or the tapped notification's chat, while the bots load
+import { signedOutAtStart } from "@/suyuan/boot"; // suyuan fork: the list of bots is asked for as the page starts; a tapped notification opens its chat
 import "@/suyuan/theme-color"; // suyuan fork: an installed app's title bar takes the skin's color, not near-black
+import { brandBeforeMount } from "@/suyuan/brand-soon";
 
 // Before first paint; settleInterfaceMode must run before applySkin writes omb-skin.
 settleInterfaceMode();
@@ -59,6 +60,7 @@ async function chooseRoot(): Promise<React.ReactNode> {
   }
   const session = await readSessionState();
   if (session.kind === "unauthenticated") {
+    signedOutAtStart(); // suyuan fork: nothing kept of the bots shows to a page that is not signed in
     await pageLanguage;
     if (session.error === TEAM_LEFT_REFUSAL) {
       signInGateShown("team_left");
@@ -86,6 +88,6 @@ async function chooseRoot(): Promise<React.ReactNode> {
 
 // The window is named before the brand file is asked for: the answer only ever renames it.
 document.title = productName();
-void Promise.all([bootstrapBrand(), chooseRoot(), pageLanguage]).then(([, root]) => {
+void Promise.all([brandBeforeMount(bootstrapBrand()), chooseRoot(), pageLanguage]).then(([, root]) => { // suyuan fork: brand-soon.ts
   createRoot(document.getElementById("root")!).render(<StrictMode><PageBoundary>{root}</PageBoundary></StrictMode>);
 });

@@ -1,7 +1,7 @@
-/* suyuan fork: the hero's tiles on a phone (HeroTiles.tsx). On the desk a tile that is not the open bot's has the
-   sidebar's colour and shows no card; the phone's home has the app's colour, where that tile stood out as a grey card
-   beside the open one. A long press opens a tile's menu (tile-menu.ts), so iOS's own long-press callout and text
-   selection stay off the tile, and on for the field that renames it. */
+/* suyuan fork: the hero's tiles and chat list on a phone (HeroTiles.tsx, Sidebar.tsx). On a phone the list is full-screen
+   with no side-by-side chat beside it, so the previously opened bot/room must not stay highlighted as a dark/grey pill.
+   A long press opens a tile's menu (tile-menu.ts), so iOS's own long-press callout and text selection stay off the tile,
+   and on for the field that renames it. */
 @media (hover: none) and (pointer: coarse) and (max-width: 767.98px) { /* PHONE_LAYOUT, src/lib/use-media-query.ts */
   [data-sidebar-tile] {
     -webkit-touch-callout: none;
@@ -12,7 +12,14 @@
     -webkit-user-select: text;
     user-select: text;
   }
-  [data-sidebar-tile]:not([aria-current="page"]) {
-    --tile: var(--color-app);
+}
+
+@media (max-width: 767.98px) {
+  [data-sidebar-tile] {
+    --tile: var(--color-app) !important;
+  }
+  [data-sidebar-bot-row][aria-current="page"]:not(:active),
+  [data-sidebar-group-row][aria-current="page"]:not(:active) {
+    background-color: transparent !important;
   }
 }

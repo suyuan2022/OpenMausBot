@@ -2,6 +2,7 @@ import { readTranscriptPosition } from "@/lib/transcript-follow";
 import { latestWebPanels } from "@/lib/web-panel-preferences";
 import { placeUnreadDivider } from "@/lib/unread-divider";
 import { api } from "./api";
+import { visibleFloor } from "@/suyuan/boot-snapshot"; // suyuan fork: one answer holds enough rows Simple mode draws
 import { visibleMessages } from "./snapshot-navigation";
 import type { Action, AppState, Message } from "./store";
 
@@ -121,7 +122,7 @@ export function loadOlderPage(action: LoadOlderMessages, current: AppState, inFl
     return;
   }
   void api<{ messages: Message[]; hasMore?: boolean }>(
-    `/api/threads/${action.threadId}/messages?limit=${MESSAGE_PAGE_SIZE}&before=${encodeURIComponent(before)}`,
+    `/api/threads/${action.threadId}/messages?limit=${MESSAGE_PAGE_SIZE}&before=${encodeURIComponent(before)}${visibleFloor()}`,
   ).finally(() => inFlight.delete(action.threadId)).then((page) => dispatch({
     type: "olderMessages", threadId: action.threadId, generation, before, messages: page.messages ?? [], hasMore: Boolean(page.hasMore),
   })).catch((error) => {

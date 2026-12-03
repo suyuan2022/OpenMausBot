@@ -2,7 +2,7 @@
 // the list, as if marked done: they read it in the inbox, or in the conversation it came from (server/suyuan/inbox-read.ts).
 // While the person is reading one line inside the panel, that line stays in the list so stepping to the next still works;
 // the moment they step back to the list, any read news leaves immediately.
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { InboxRow, InboxView } from "../../shared/inbox";
 import { listedRows } from "@/components/inbox/inbox-view";
 import { refreshInbox, useInboxPanel, useInboxSupport } from "@/state/inbox";
@@ -34,8 +34,19 @@ export function inboxCatchUpKey(state: { selectedId?: string | null; bots: Reado
 export function useInboxCatchUp(key: string, loaded: boolean): void {
   const support = useInboxSupport();
   const asked = loaded && support === "yes";
+  const lastKey = useRef<string | null>(null);
   useEffect(() => {
-    if (!asked) return;
+    if (!asked) {
+      lastKey.current = null;
+      return;
+    }
+    // Cold start already fetched the inbox once via useInboxLoader; only catch up on subsequent navigation or unread changes.
+    if (lastKey.current === null) {
+      lastKey.current = key;
+      return;
+    }
+    if (lastKey.current === key) return;
+    lastKey.current = key;
     const timer = setTimeout(() => void refreshInbox(), CATCH_UP_MS);
     return () => clearTimeout(timer);
   }, [key, asked]);

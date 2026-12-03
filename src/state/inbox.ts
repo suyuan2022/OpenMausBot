@@ -76,15 +76,16 @@ export function refreshInbox(): Promise<void> {
 
 /** Keeps the list in step with what it depends on, and catches up when the window comes back. A server without an inbox is
  * not asked again. */
-export function useInboxLoader(version: string): void {
+export function useInboxLoader(version: string, enabled = true): void {
   useEffect(() => {
-    if (support.get() !== "no") void refreshInbox();
-  }, [version]);
+    if (enabled && support.get() !== "no") void refreshInbox();
+  }, [version, enabled]);
   useEffect(() => {
+    if (!enabled) return;
     const again = () => { if (support.get() !== "no") void refreshInbox(); };
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
-  }, []);
+  }, [enabled]);
 }
 
 const patchRow = (id: string, patch: Partial<InboxRow>) => {

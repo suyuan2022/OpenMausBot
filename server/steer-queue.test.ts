@@ -388,6 +388,28 @@ describe("steer-queue module", () => {
     }
   });
 
+  it("hides automatic restart follow-ups from the public queued chip bar while still draining them with their sendId", () => {
+    const bot = fakeBot("bot-restarting", "thread-restarting", false);
+    const store = fakeStore([bot]);
+    const run = vi.fn();
+    const restarting = queueSteeredMessage(bot.id, bot.threadId, "interrupt and send now", {
+      sendId: "send-restart-1",
+      first: true,
+      restarting: true,
+    });
+    const manual = queueSteeredMessage(bot.id, bot.threadId, "queued behind");
+    try {
+      const ownsThread = (botId: string, threadId: string) => botId === bot.id && threadId === bot.threadId;
+      expect(queuedSteerSnapshot(ownsThread)[bot.threadId]).toEqual([{ queueId: manual.id, text: "queued behind" }]);
+      drainSteeredMessages(store, run);
+      expect(store.messages[0]).toMatchObject({ text: "interrupt and send now", sendId: "send-restart-1", queueId: restarting.id });
+      expect(run).toHaveBeenCalledTimes(1);
+    } finally {
+      cancelSteeredMessage(bot.id, restarting.id);
+      cancelSteeredMessage(bot.id, manual.id);
+    }
+  });
+
   it("holds only the owning bot's queue by one of its own ids, and a held queue cannot drain", () => {
     const bot = fakeBot("bot-hold", "thread-hold", false);
     const store = fakeStore([bot]);

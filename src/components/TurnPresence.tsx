@@ -224,7 +224,7 @@ export function TurnPresence({
     </span>
   ) : null;
   return (
-    <div ref={root} className={cn("turn-presence flex min-w-0 max-w-full flex-col items-start", className)}>
+    <div ref={root} data-turn-simple={simple ? "" : undefined} className={cn("turn-presence flex min-w-0 max-w-full flex-col items-start", className)}>
       <div
         title={simple && showWorking ? [lead, since !== null ? formatElapsed(Date.now() - since) : null, detail ?? (now ? current : null), size].filter(Boolean).join(" · ") : undefined}
         className={cn(

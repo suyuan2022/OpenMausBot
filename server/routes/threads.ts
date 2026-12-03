@@ -29,6 +29,8 @@ import type { queuedSteerSnapshot } from "../steer-queue.ts";
 import type { BotRecord, GroupRecord, Message, Store } from "../store.ts";
 import { answerAsleep, backgroundWhileAsleep } from "../cloud-power.ts";
 import { heldTail } from "../host/snapshot-tail.ts";
+import { slimTailPage } from "../suyuan/slim-tail.ts";
+import { fillVisible, leanBot, minVisibleParam } from "../suyuan/visible-page.ts";
 import { createJobRoutes } from "./jobs.ts";
 import { PASS, type RouteContext, type RouteHandler } from "./table.ts";
 
@@ -63,6 +65,8 @@ export interface ThreadRouteDeps {
   publicBotQueuedMessages(): ReturnType<typeof queuedSteerSnapshot>;
   publicGroupState(record: GroupRecord): WireGroup;
   wireBot(bot: BotRecord): WireBot;
+  /** suyuan fork: the live stream's cursor as the list of bots is read, so a page that asked for the list before its stream opened resumes from it (src/suyuan/boot-snapshot.ts). */
+  streamCursor?(): string;
   botComputerControlSnapshot(botId: string): ReturnType<ComputerControl["snapshot"]>;
   messageFileRootsForThread(senderId: string, threadId: string): string[];
   viewerFor(auth: RequestAuth): Viewer;
@@ -89,14 +93,14 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
   } = deps;
   const mediaLinks = new MessageMediaLinks();
   // tasks stays explicit: clients expect [] where wireBot() would omit the key.
-  const shownBot = (bot: BotRecord, visible: VisibleSet, limit: number | undefined, tail?: number) => {
+  const shownBot = (bot: BotRecord, visible: VisibleSet, limit: number | undefined, tail?: number, minVisible?: number) => {
     const wired = wireBot(bot);
     // Narrowed first: on a Team Cloud the selected conversation may be someone else's, and its words never go out.
     const shown = memberBot({ ...wired, tasks: wired.tasks ?? [] }, visible);
     const threadId = shown.threadId;
     if (typeof threadId !== "string") return { ...shown, messages: [], hasMore: false, activeLeafId: null };
     const cursor = shown.tasks?.find((task) => task.threadId === threadId)?.lastReadMessageId;
-    return { ...shown, ...(tail !== undefined && limit !== undefined && tail < limit ? heldTail((size) => messagePage(threadId, size), tail, limit, cursor) : messagePage(threadId, limit)) };
+    return { ...shown, ...(tail !== undefined && limit !== undefined && tail < limit ? slimTailPage(heldTail((size) => messagePage(threadId, size), tail, limit, cursor)) : fillVisible(messagePage(threadId, limit), limit === undefined ? undefined : minVisible, (id, size) => messagePageBefore(threadId, id, size))) };
   };
   const jobs = createJobRoutes({ store, coordinator: deps.coordinator, groupThreadIsWorking: deps.groupThreadIsWorking, viewerFor, visibleTo, sessions, ...(deps.stopRefusal ? { stopRefusal: deps.stopRefusal } : {}) });
   const handle = async ({ req, res, url, path, method, auth, json, readBody }: RouteContext): Promise<unknown> => {
@@ -116,15 +120,19 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
       const tail = pageSize(url.searchParams.get("tail"));
       if (tail === null) return json(res, 400, { error: "tail must be a non-negative whole number" });
       const open = new Set(url.searchParams.get("open")?.split(",") ?? []);
+      // suyuan fork (server/suyuan/visible-page.ts): an open conversation's page reaches back to rows Simple mode draws, settled threads stay out, and the stream's cursor rides along.
+      const minVisible = minVisibleParam(url.searchParams.get("minVisible")), lean = url.searchParams.get("lean") === "1";
+      if (deps.streamCursor) res.setHeader("x-suyuan-cursor", deps.streamCursor());
       const shownBots = (deps.botOrderFor?.(auth, store.bots) ?? store.bots).filter((bot) => visible.bot(bot.id));
       const queued = publicBotQueuedMessages();
       return json(res, 200, {
-        bots: shownBots.map((bot) => shownBot(bot, visible, limit, open.has(bot.id) ? undefined : tail)),
+        bots: shownBots.map((bot) => shownBot(bot, visible, limit, open.has(bot.id) ? undefined : tail, minVisible)).map((bot) => (lean ? leanBot(bot) : bot)),
         botQueuedMessages: visible.everything ? queued : Object.fromEntries(Object.entries(queued).filter(([threadId]) => visible.thread(threadId))),
         sections: visible.sections(store.sections),
         groups: store.groups.filter((g) => visible.group(g.id)).map((g) => {
-          const group = publicGroupState(g);
-          const room = { ...(deps.groupFor?.(auth, group) ?? group), ...messagePage(g.threadId, limit) };
+          const group = deps.groupFor?.(auth, publicGroupState(g)) ?? publicGroupState(g);
+          const groupTail = tail !== undefined && limit !== undefined && tail < limit && !open.has(g.id);
+          const room = { ...group, ...(groupTail ? slimTailPage(heldTail((size) => messagePage(g.threadId, size), tail, limit, group.lastReadMessageId)) : fillVisible(messagePage(g.threadId, limit), limit === undefined ? undefined : minVisible, (id, size) => messagePageBefore(g.threadId, id, size))) };
           return visible.everything || !visible.member ? room : memberGroup(room);
         }),
         computerControl: Object.fromEntries(
@@ -137,6 +145,11 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
         ),
         together: { newBot: true },
       } satisfies BotsResponse<MessagePage["messages"][number]>);
+    }
+
+    // suyuan fork: every thread of every bot, for the page that read the list with `lean=1` (src/suyuan/lean-tasks.ts).
+    if (method === "GET" && path === "/api/suyuan/bot-tasks") {
+      return json(res, 200, { tasks: Object.fromEntries(store.bots.filter((bot) => visible.bot(bot.id)).map((bot) => [bot.id, shownBot(bot, visible, 0).tasks])) });
     }
 
     m = path.match(/^\/api\/bots\/([\w-]+)$/);
@@ -159,6 +172,8 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
       const before = url.searchParams.get("before");
       const around = url.searchParams.get("around");
       if (before && around) return json(res, 400, { error: "before and around cannot be combined" });
+      // suyuan fork (server/suyuan/visible-page.ts): one answer holds enough rows Simple mode draws to fill a screen.
+      const minVisible = minVisibleParam(url.searchParams.get("minVisible")), older = (id: string, size: number) => messagePageBefore(threadId, id, size);
       if (around) {
         const window = messageWindow(threadId, around, limit ?? DEFAULT_PAGE);
         if (!window) return json(res, 404, { error: "no such message" });
@@ -167,9 +182,9 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
       // An unknown cursor must not answer with the newest page: the client would paginate in a circle.
       if (before) {
         const page = messagePageBefore(threadId, before, limit ?? DEFAULT_PAGE);
-        return page ? json(res, 200, page) : json(res, 404, { error: "no such message" });
+        return page ? json(res, 200, fillVisible(page, minVisible, older)) : json(res, 404, { error: "no such message" });
       }
-      return json(res, 200, messagePage(threadId, limit ?? DEFAULT_PAGE));
+      return json(res, 200, fillVisible(messagePage(threadId, limit ?? DEFAULT_PAGE), minVisible, older));
     }
 
     m = path.match(/^\/api\/threads\/([\w-]+)\/messages\/([\w-]+)\/image$/);
@@ -181,10 +196,11 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
       const message = store.messagesFor(m[1]).find((msg) => msg.id === m![2]);
       if (!message?.png) return json(res, 404, { error: "no image on that message" });
       const bytes = Buffer.from(message.png, "base64");
+      const oneIdentity = viewerFor(auth).kind === "all" && !member && !deps.memberDefaultBot && !workspaceAccess;
       res.writeHead(200, {
         "content-type": message.mime ?? "image/png",
         "content-length": String(bytes.byteLength),
-        "cache-control": "private, no-store",
+        "cache-control": attachmentCacheControl(message.mime ?? "image/png", oneIdentity),
       });
       return res.end(bytes);
     }
@@ -330,6 +346,7 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
           return res.end();
         }
         const [start, end] = range.kind === "range" ? [range.start, range.end] : [0, file.bytes - 1];
+        const cacheablePreview = streamsMessageImage && viewerFor(auth).kind === "all" && !member && !deps.memberDefaultBot && !workspaceAccess;
         res.writeHead(range.kind === "range" ? 206 : 200, {
           "content-type": file.mime,
           "content-length": String(end - start + 1),
@@ -338,10 +355,14 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
           "content-disposition": mediaGrant
             ? messageFileDisposition(messageFileDownloadName(downloadName, file.name), "inline")
             : inline ? "inline" : messageFileDisposition(messageFileDownloadName(downloadName, file.name)),
-          "cache-control": "private, no-store",
-          "cdn-cache-control": "no-store",
-          "cloudflare-cdn-cache-control": "no-store",
-          pragma: "no-cache",
+          "cache-control": cacheablePreview ? attachmentCacheControl(file.mime, true) : "private, no-store",
+          ...(cacheablePreview
+            ? {}
+            : {
+                "cdn-cache-control": "no-store",
+                "cloudflare-cdn-cache-control": "no-store",
+                pragma: "no-cache",
+              }),
           vary: "Authorization",
           "x-content-type-options": "nosniff",
           ...(inline

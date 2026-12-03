@@ -5,6 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useFinishedNotifications, useNotificationSounds } from "@/lib/notification-preferences";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { botOpensTo, openBot, openThread, type Action, type AppState, type ThreadTarget } from "@/state/store";
+import { closeBotDrawer } from "./phone-inbox";
+import { useListCoversChat } from "./phone-home";
 import { pushTarget } from "./push-resume";
 import { visibleNotificationThread } from "@/state/thread-navigation";
 import { PUSH_CHANGED, pushWorker, reportViewing, resendSubscription, webPushSupported, workingSubscription } from "./web-push";
@@ -90,6 +92,8 @@ export function useWebPush(state: AppState, dispatch: (action: Action) => void):
   useLayoutEffect(() => {
     if (!target || !state.hydrated) return;
     setTarget(null);
+    // The phone's list may be open over the chat (./phone-home.ts): a tapped notification goes into its conversation.
+    closeBotDrawer();
     if (openThread(dispatch, target, state, showThreads) || state.bots.some((bot) => bot.id === target.botId)) return;
     // The notification's thread and bot are both gone: the start's own return to the main conversation, which stood
     // aside for it (./push-resume.ts), happens here.
@@ -97,7 +101,9 @@ export function useWebPush(state: AppState, dispatch: (action: Action) => void):
     if (bot && state.activeView === "chat" && botOpensTo(bot, showThreads) !== bot.threadId) openBot(dispatch, bot, showThreads);
   }, [target, state, showThreads, dispatch]);
 
-  const viewing = endpoint && present ? visibleNotificationThread(state) : null;
+  // Under the phone's list the conversation is not being read: a reply there still buzzes the phone.
+  const covered = useListCoversChat();
+  const viewing = endpoint && present && !covered ? visibleNotificationThread(state) : null;
   // One report per change: a switch to another chat replaces the last one on the server, so no "nothing" goes between.
   useEffect(() => {
     if (!endpoint) return;

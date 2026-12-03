@@ -7,6 +7,8 @@
 // scroller at its top. The frame shows only that, so lifting it moves nothing on screen; left on anything else (the bot
 // list, settings, a team map, an older stretch of a chat), the app keeps no frame.
 import { t } from "@/lib/i18n";
+import { PHONE_LAYOUT } from "@/lib/use-media-query";
+import { forgetHome, forgetMediaCache } from "./home-cache";
 import "./quiet-start.css";
 import { withoutBackButton } from "./swipe-back";
 
@@ -192,9 +194,17 @@ function forget() {
   }
 }
 
+/** A phone opens on its list of bots, live from the first moment (./phone-home.ts, ./home-cache.ts): a frozen picture
+ * of the last chat would only stand between him and the list, four seconds long over a slow relay (12-03). No frame is
+ * kept or shown in a window that narrow. */
+function narrow(): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia(PHONE_LAYOUT).matches;
+}
+
 function keep() {
   const root = document.getElementById("root");
   if (!appShown || !appLoaded || !root) return;
+  if (narrow()) return forget();
   // Left on a screen the app does not reopen on: an older frame would show yet another one.
   const chat = appChatAlone ? chatInView(document, viewSize()) : null;
   if (!chat) return forget();
@@ -226,6 +236,7 @@ function start() {
   }
   const frame = usableFrame(text, viewSize(), Date.now(), currentBuild());
   const root = document.getElementById("root");
+  if (narrow()) return forget();
   if (!frame || !root || (pushed !== null && frame.thread !== pushed)) return;
   const cover = showFrame(document, frame);
   // Fonts and pictures arriving under the frame make its chat taller: it stays at the end, as the app's own does.
@@ -270,6 +281,8 @@ export function noteApp(loaded: boolean, chatAlone: boolean, thread: string | nu
 export function noteAppGone(): void {
   appShown = false;
   forget();
+  forgetHome();
+  forgetMediaCache();
 }
 
 /** The live page is ready under the cover: take the cover away. */

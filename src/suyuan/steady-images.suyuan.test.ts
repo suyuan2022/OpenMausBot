@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // suyuan fork (11-26): a picture that changes height above the screen moves the scroll with it (./steady-images.ts).
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { installSteadyImages, steadyScroll } from "./steady-images";
+import { installSteadyImages, isSteadyScroll, noteSteadyScroll, steadyScroll } from "./steady-images";
 
 const at = (top: number, scrollTop = 0) => ({ scrollTop, getBoundingClientRect: () => ({ top }) }) as unknown as Element;
 
@@ -20,6 +20,16 @@ describe("steadyScroll", () => {
     expect(steadyScroll(at(100, 900), at(100), 180)).toBeNull();
     expect(steadyScroll(at(100, 900), at(300), 180)).toBeNull();
     expect(steadyScroll(at(100, 900), at(40), 0)).toBeNull();
+  });
+
+  it("clamps negative compensation at zero and marks steady writes so scroll direction ignores them", () => {
+    expect(steadyScroll(at(100, 20), at(40), -60)).toBe(0);
+    const scroller = document.createElement("div");
+    expect(isSteadyScroll(scroller, 200)).toBe(false);
+    noteSteadyScroll(scroller, 200);
+    expect(isSteadyScroll(scroller, 200)).toBe(true);
+    expect(isSteadyScroll(scroller, 201)).toBe(true);
+    expect(isSteadyScroll(scroller, 240)).toBe(false);
   });
 });
 

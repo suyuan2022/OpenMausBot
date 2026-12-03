@@ -50,11 +50,18 @@ import {
 } from "@/lib/transcript-follow";
 import { hasLiveReply } from "@/state/live-reply";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { isSteadyScroll } from "@/suyuan/steady-images";
 
 export const AUTO_EXPAND_TOP_THRESHOLD = 250;
 /** How far from a window edge, in views, the next step is drawn: ahead of the reader, so it lands before they get there. */
 const STEP_AHEAD_VIEWS = 1.5;
 const stepAhead = (el: HTMLElement) => Math.max(AUTO_EXPAND_TOP_THRESHOLD, el.clientHeight * STEP_AHEAD_VIEWS);
+/** Max consecutive older-page fetches when a server page contains mostly hidden tool rows (suyuan 12-02). */
+const MAX_AUTO_PREPEND_STREAK = 4;
+const MIN_VISIBLE_PAGE_GAIN = 8;
+/** The most older pages asked for by themselves to fill a view the newest page left short (suyuan 12-02). */
+const MAX_FILL_PAGES = 5;
+const PROGRAMMATIC_SCROLL_WINDOW_MS = 120;
 
 const WIDGETS_WITH_OWN_ARROW_KEYS = '[role="menu"], [role="menubar"], [role="listbox"], [role="tree"], [role="grid"], [role="tablist"], [role="radiogroup"], [role="slider"], select, [contenteditable="true"]';
 
@@ -82,9 +89,14 @@ function openVisit(key: string, messages: readonly { id: string }[]): Transcript
  * The window for this render: shifted over older rows put in front, tailed while following, capped while reading.
  * New rows past the cap wait below a reader up the page; under one reading near the bottom, the oldest rows go instead.
  */
-function nextWindow(window: HeldWindow, messages: readonly { id: string; role?: string }[], following: boolean, readingBottom: () => boolean): TranscriptWindowBounds & { added: number } {
+function nextWindow(window: HeldWindow, messages: readonly { id: string; role?: string }[], following: boolean, readingBottom: () => boolean, lastInView: () => number): TranscriptWindowBounds & { added: number } {
   const added = window.first !== undefined && window.first !== messages[0]?.id ? messages.findIndex((message) => message.id === window.first) : -1;
-  const bounds = added > 0 ? windowAfterPrepend(window, added, messages.length) : { start: window.start, end: window.end };
+  let bounds = added > 0 ? windowAfterPrepend(window, added, messages.length) : { start: window.start, end: window.end };
+  // suyuan fork (12-02): an older page that lands on a full window shows a step of its rows and lets go of as many at
+  // the bottom. A reader who went back down while the page was on its way is on those bottom rows: they stay, and the
+  // older rows wait above for the next scroll up.
+  const cut = added > 0 && !following && bounds.end !== null && (window.end === null || bounds.end < window.end + added);
+  if (cut && lastInView() >= bounds.end!) bounds = { start: window.start + added, end: window.end === null ? null : window.end + added };
   if (following) {
     const start = bounds.end === null ? followWindowStart(messages, bounds.start) : tailWindowStart(messages.length);
     return { start, end: null, added };
@@ -127,13 +139,19 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
    * The rows on screen before a window step, each with its top in the content; the commit after it moves the view by as
    * much as the first one still drawn moved, so a step drawn a few frames later keeps where the reader has scrolled since.
    */
-  const anchor = useRef<{ key: string; rows: { rowId: string; contentTop: number }[]; height: number; from: TranscriptWindowBounds | null } | null>(null);
+  const anchor = useRef<{ key: string; rows: { rowId: string; contentTop: number }[]; height: number; from: TranscriptWindowBounds | null; waitForFirst?: string | null } | null>(null);
   const restingCardId = useRef<string | undefined>(undefined);
+  const programmaticScroll = useRef<{ top: number; at: number } | null>(null);
+  const setScrollTop = (el: HTMLElement, top: number) => {
+    el.scrollTop = top;
+    lastTop.current = el.scrollTop;
+    programmaticScroll.current = { top: el.scrollTop, at: Date.now() };
+  };
   /** `from`: the window a step drawn in a transition leaves; commits that still draw it are not the step's. */
-  const holdRow = (from: TranscriptWindowBounds | null = null) => {
+  const holdRow = (from: TranscriptWindowBounds | null = null, waitForFirst?: string | null) => {
     const el = scrollRef.current, list = transcriptRef.current;
     const rows = el && list ? rowsInView(el, list, restingCardId.current).map((row) => ({ rowId: row.rowId, contentTop: el.scrollTop - row.offsetWithinRow })) : [];
-    anchor.current = el ? { key: transcriptKey, rows, height: el.scrollHeight, from } : null;
+    anchor.current = el ? { key: transcriptKey, rows, height: el.scrollHeight, from, waitForFirst } : null;
   };
   const dragging = useRef(false);
   const setAside = useRef<{ key: string; selection: SetAsideSelection } | null>(null);
@@ -156,6 +174,13 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
     const el = scrollRef.current;
     return Boolean(el) && gapBelow(el!) <= el!.clientHeight;
   };
+  /** The newest row on screen, as its place in `messages`; -1 when nothing is drawn yet. */
+  const lastInView = () => {
+    const el = scrollRef.current, list = transcriptRef.current;
+    if (!el || !list) return -1;
+    const onScreen = new Set(rowsInView(el, list, restingCardId.current).map((row) => row.rowId));
+    return onScreen.size ? messages.findLastIndex((message) => onScreen.has(message.id)) : -1;
+  };
   const lastTop = useRef(0);
   const movingDown = useRef(false);
   // One visit per conversation: switching back opens where the reader left it, or at the end if they were there.
@@ -177,7 +202,7 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
   const first = messages[0]?.id;
   const proposed = switched
     ? { start: current.restore?.start ?? tailStart, end: current.restore?.end ?? null, added: -1 }
-    : nextWindow(transcriptWindow, messages, following, readingBottom);
+    : nextWindow(transcriptWindow, messages, following, readingBottom, lastInView);
   const moves = proposed.start !== transcriptWindow.start || proposed.end !== transcriptWindow.end;
   const next = !switched && moves ? { ...proposed, ...keepSelection(proposed) } : proposed;
   if (switched || next.start !== transcriptWindow.start || next.end !== transcriptWindow.end || first !== transcriptWindow.first) {
@@ -221,8 +246,7 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
     }
     filling.current = null;
     if (filled?.key !== transcriptKey) return;
-    el.scrollTop = followRef.current ? el.scrollHeight : el.scrollTop + el.scrollHeight - filled.height;
-    lastTop.current = el.scrollTop;
+    setScrollTop(el, followRef.current ? el.scrollHeight : el.scrollTop + el.scrollHeight - filled.height);
   }, [drawFrom, fillNow, transcriptKey]);
   useEffect(() => drawFrom ? afterPaint(() => startTransition(fillNow)) : undefined, [drawFrom, fillNow]);
   const windowRef = useRef(transcriptWindow);
@@ -304,8 +328,7 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
     const target = () => rowScrollTop(el, list, restore.rowId, restore.offsetWithinRow);
     const top = target();
     if (top === undefined) return;
-    el.scrollTop = top;
-    lastTop.current = top;
+    setScrollTop(el, top);
     settleScroll(el, target, () => navigationCount.current !== navigations || followNow.current.key !== current.key);
   }, [current]);
 
@@ -337,8 +360,12 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
   }, [transcriptKey, messages.length, laterCount > 0, ...pinOn]);
 
   const expandingRef = useRef(false);
+  const prependStartLen = useRef<number | null>(null);
+  const autoPrependStreak = useRef(0);
+  const wasOlderPending = useRef(olderPending);
   const holdRowForPrepend = () => {
-    holdRow();
+    holdRow(null, messages[0]?.id ?? null);
+    prependStartLen.current = messages.length;
     setBottomFollow(false);
   };
   // The commit after a window step: the row that was on screen goes back where it was (scroll anchoring is off here),
@@ -347,6 +374,9 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
     const el = scrollRef.current, list = transcriptRef.current, held = anchor.current;
     if (!held || !el) return;
     if (held.key === transcriptKey && held.from?.start === transcriptWindow.start && held.from.end === transcriptWindow.end) return;
+    // While loadOlderMessages is still in flight (olderPending just flipped true), keep the anchor and expanding lock
+    // intact until older rows actually arrive or the fetch settles (suyuan 12-02).
+    if (held.key === transcriptKey && held.waitForFirst !== undefined && olderPending && (messages[0]?.id ?? null) === held.waitForFirst) return;
     anchor.current = null;
     expandingRef.current = false;
     if (held.key !== transcriptKey) return;
@@ -361,8 +391,7 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
     // Rows let go above the reader can leave the content shorter than where they were, and the browser has already
     // pulled scrollTop back to the new end; the last scroll seen is where they were.
     const clamped = el.scrollTop >= el.scrollHeight - el.clientHeight - 1 && lastTop.current > el.scrollTop;
-    el.scrollTop = (clamped ? lastTop.current : el.scrollTop) + (moved ?? el.scrollHeight - held.height);
-    lastTop.current = el.scrollTop;
+    setScrollTop(el, (clamped ? lastTop.current : el.scrollTop) + (moved ?? el.scrollHeight - held.height));
   });
 
   // A selection set aside comes back once both of its rows are drawn again; a click elsewhere lets it go.
@@ -409,9 +438,52 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
     dispatch({ type: "loadOlderMessages", threadId });
   };
 
+  const fills = useRef(0);
   useEffect(() => {
-    if (!olderPending) expandingRef.current = false;
-  }, [olderPending]);
+    autoPrependStreak.current = 0;
+    prependStartLen.current = null;
+    fills.current = 0;
+  }, [transcriptKey]);
+
+  useEffect(() => {
+    const finished = wasOlderPending.current && !olderPending;
+    wasOlderPending.current = olderPending;
+    if (olderPending) return;
+    expandingRef.current = false;
+    if (!finished) return;
+    const beforeLen = prependStartLen.current;
+    prependStartLen.current = null;
+    const gained = beforeLen === null ? MIN_VISIBLE_PAGE_GAIN : messages.length - beforeLen;
+    if (gained >= MIN_VISIBLE_PAGE_GAIN || !hasMore || followRef.current || movingDown.current) {
+      autoPrependStreak.current = 0;
+      return;
+    }
+    const el = scrollRef.current;
+    // Share the cap across both automatic continuation and IntersectionObserver re-mounts so a failed request at the
+    // top cannot retry forever until a fresh user gesture resets the counter.
+    autoPrependStreak.current += 1;
+    if (!el || el.scrollTop > stepAhead(el) || autoPrependStreak.current > MAX_AUTO_PREPEND_STREAK) return;
+    // A 200-row server page full of hidden tool steps can yield 0 visible rows; automatically pull the next page
+    // up to the cap so scrolling up never hits an invisible wall (suyuan 12-02).
+    const frame = requestAnimationFrame(() => {
+      if (followRef.current || movingDown.current || expandingRef.current) return;
+      expandingRef.current = true;
+      holdRowForPrepend();
+      dispatch({ type: "loadOlderMessages", threadId });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [olderPending, messages.length, hasMore, threadId, dispatch]);
+
+  // suyuan fork (12-02): the newest page can hold next to nothing the chat draws (a long turn's 200 tool steps and two
+  // lines), which opened shopping on two rows over an empty view that could not scroll. While the reader is at the end
+  // and the rows do not fill the view, the pages before come by themselves, a few at most; the chat stays at its end.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !hasMore || olderPending || drawFrom || hiddenCount > 0 || !followRef.current || fills.current >= MAX_FILL_PAGES) return;
+    if (el.scrollHeight > el.clientHeight + 1) return;
+    fills.current += 1;
+    dispatch({ type: "loadOlderMessages", threadId });
+  }, [olderPending, messages.length, hasMore, drawFrom, hiddenCount, threadId, transcriptKey, dispatch]);
 
   // Leaving a conversation lets go of the rows paged in above the window the reader left.
   const leaving = useRef<{ threadId: string; keepFromId: string | undefined } | null>(null);
@@ -428,7 +500,7 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
     if (hiddenCount > 0) {
       setBottomFollow(false);
       expandingRef.current = stepWindow(windowEarlier);
-    } else if (hasMore && !olderPending) {
+    } else if (hasMore && !olderPending && autoPrependStreak.current < MAX_AUTO_PREPEND_STREAK) {
       expandingRef.current = true;
       holdRowForPrepend();
       dispatch({ type: "loadOlderMessages", threadId });
@@ -494,6 +566,7 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
     onWheel: (e: WheelEvent<HTMLDivElement>) => {
       movingDown.current = e.deltaY > 0;
       if (e.deltaY < 0 && canScrollUp()) {
+        autoPrependStreak.current = 0;
         setBottomFollow(false);
         const el = scrollRef.current;
         if (el && el.scrollTop <= stepAhead(el)) {
@@ -510,31 +583,63 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
     },
     onTouchMove: (e: TouchEvent<HTMLDivElement>) => {
       const y = e.touches[0]?.clientY ?? 0;
-      movingDown.current = y < touchY.current;
-      if (y > touchY.current + 4 && canScrollUp()) {
+      const dy = y - touchY.current;
+      if (dy > 4 && canScrollUp()) {
+        touchY.current = y;
+        movingDown.current = false;
+        autoPrependStreak.current = 0;
         setBottomFollow(false);
         const el = scrollRef.current;
         if (el && el.scrollTop <= stepAhead(el)) {
           triggerAutoEarlier();
         }
-      } else if (nearEnd()) {
-        setBottomFollow(true);
-      } else if (movingDown.current && nearWindowBottom()) {
-        triggerAutoLater();
+      } else if (dy < -4) {
+        touchY.current = y;
+        movingDown.current = true;
+        autoPrependStreak.current = 0;
+        if (nearEnd()) {
+          setBottomFollow(true);
+        } else if (nearWindowBottom()) {
+          triggerAutoLater();
+        }
       }
     },
     onScroll: () => {
       const el = scrollRef.current;
       if (!el) return;
+      const prog = programmaticScroll.current;
+      if (prog) {
+        if (Date.now() - prog.at <= PROGRAMMATIC_SCROLL_WINDOW_MS && Math.abs(el.scrollTop - prog.top) <= 2) {
+          programmaticScroll.current = null;
+          lastTop.current = el.scrollTop;
+          noteEnd();
+          recordPosition();
+          return;
+        }
+        if (Date.now() - prog.at > PROGRAMMATIC_SCROLL_WINDOW_MS) programmaticScroll.current = null;
+      }
+      if (isSteadyScroll(el, el.scrollTop)) {
+        lastTop.current = el.scrollTop;
+        noteEnd();
+        recordPosition();
+        return;
+      }
       const moved = el.scrollTop - lastTop.current;
       lastTop.current = el.scrollTop;
-      if (moved !== 0) movingDown.current = moved > 0;
+      if (moved !== 0) {
+        movingDown.current = moved > 0;
+        if (moved > 2) autoPrependStreak.current = 0;
+      }
+      // On iOS Safari, native compositor / momentum scroll can decrease scrollTop without delivering a >4px touchmove
+      // first. A non-programmatic upward scroll away from the live end always releases bottom-follow so a subsequent
+      // image load or resize never slams the reader back to the bottom (suyuan 12-02).
+      if (followRef.current && moved < -2 && !atLiveEnd(el)) setBottomFollow(false);
       noteEnd();
       recordPosition();
       if (followRef.current) return;
       // Each edge steps only on a move toward it, so the scrollTop set after a step never steps the other way.
       if (moved < 0 && el.scrollTop <= stepAhead(el)) triggerAutoEarlier();
-      else if (moved > 0 && nearWindowBottom()) triggerAutoLater();
+      else if (moved > 2 && nearWindowBottom()) triggerAutoLater();
     },
   };
 

@@ -1,6 +1,7 @@
 import { cloudAsleep, onCloudPower } from "../lib/cloud-power";
 import { api, ApiError, retryRequest, snapshotArrays } from "./api"; import { serverFetch } from "@/lib/relay-server";
 import { capHeldInBackground, loadOlderPage, MESSAGE_PAGE_SIZE, olderThanHeld, reduceOlderMessages, reduceTrimHeldMessages } from "./message-history";
+import { loadPrioritizedSnapshot } from "@/suyuan/fast-hydrate"; import { firstHydration, firstHydrationDelay, openLiveFromBoot } from "@/suyuan/boot-snapshot"; import { withKeptHome } from "@/suyuan/home-cache"; import { listCoversChat } from "@/suyuan/phone-home";
 import { readChatSnapshot } from "./chat-snapshot";
 import { followHeldTails, noteAppPagePatch } from "./held-tails";
 export { MESSAGE_PAGE_SIZE } from "./message-history";
@@ -2043,7 +2044,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     ...bot,
     tasks: bot.tasks?.map((task) => ({ ...task, ...taskPatchFields(taskWrites.get(task.threadId)?.patch ?? {}) })),
   });
-  const [store] = useState(() => createAppStore<AppState, Action, ServerFrame>(reducer, withRememberedTrayPin(restoreBotSettingsSection(initialState))));
+  const [store] = useState(() => createAppStore<AppState, Action, ServerFrame>(reducer, withKeptHome(withRememberedTrayPin(restoreBotSettingsSection(initialState)))));
   const rawDispatch = store.dispatch, state = useSyncExternalStore(store.subscribe, store.getState, store.getState);
   const stateRef = useRef(state), selectionRevision = useRef(0);
   stateRef.current = state;
@@ -2370,7 +2371,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 rawDispatch({ type: "messageAdded", threadId: body.threadId, message: body.message });
                 rawDispatch({ type: "forkPanelMessage", threadId: body.threadId, message: body.message });
               }
-              if (body?.queued && typeof body.threadId === "string" && typeof body.queueId === "string") {
+              if (body?.queued && !body.restarting && typeof body.threadId === "string" && typeof body.queueId === "string") {
                 rawDispatch({ type: "optimisticMessageRemoved", threadId: body.threadId, sendId });
                 rawDispatch({
                   type: "pendingQueued",
@@ -2842,7 +2843,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const launched = useRef(false);
   useEffect(() => {
     if (!state.hydrated || !state.config || launched.current) return;
-    launched.current = true; if (openingOnPush()) return; // suyuan fork: a tapped notification decides where the app opens
+    launched.current = true; if (openingOnPush() || listCoversChat()) return; // suyuan fork: a tapped notification decides where the app opens; under the phone's list the bot goes back to its main thread when he taps it
     const bot = state.bots.find((candidate) => candidate.id === state.selectedId);
     if (bot && state.activeView === "chat" && botOpensTo(bot, showThreads) !== bot.threadId) openBot(dispatch, bot, showThreads);
   }, [state.hydrated, state.config, state.bots, state.selectedId, state.activeView, showThreads, dispatch]);
@@ -2981,15 +2982,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             resumeId: readLastConversation() ?? undefined,
           });
         });
-      const peripherals = peripheralParts.map((part) => ({
-        key: part.key,
-        load: () => loadPeripheral(part, false),
-      }));
-      const chatReady = await loadSnapshotBoundary(chat, peripherals, (failed, error) => {
+      const peripherals = peripheralParts.map((part) => ({ key: part.key, load: (protect = false) => loadPeripheral(part, protect) }));
+      return loadPrioritizedSnapshot(loadSnapshotBoundary, chat, peripherals, (failed, error) => {
         const part = partByKey.get(failed.key);
         if (part) schedulePeripheralRetry(part, error);
-      });
-      return alive && chatReady;
+      }, () => alive, normalizeSnapshotFailure, () => rehydrateRequested);
     };
 
     // Hydrate only after the stream's hello; queue frames during the REST snapshot and apply them on top.
@@ -3020,7 +3017,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       });
       return hydrationPromise;
     };
-    const hydrationFallback = setTimeout(hydrate, 1_000);
+    const hydrationFallback = setTimeout(firstHydration(hydrate, () => alive), firstHydrationDelay(1_000)); // suyuan fork: at once when the list was asked for as the page started
 
     // One read per conversation at a time, covering its newest message (the task's updatedAt). An unread frame meanwhile
     // with a newer message asks for exactly one more once it finishes; one re-announcing what the read covers does not.
@@ -3082,7 +3079,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           break;
         case "bot": {
           const bot = frame.bot as BotAnnouncement, serverUnread = bot.unread;
-          markVisibleBotThreadsRead(stateRef.current, bot, document.hasFocus(), (_path, threadId, newest, reason) => {
+          markVisibleBotThreadsRead(stateRef.current, bot, document.hasFocus() && !listCoversChat(), (_path, threadId, newest, reason) => {
             const read = `${bot.id}:${threadId}`, open = readsInFlight.get(read);
             if (!open) sendRead(bot.id, threadId, read, newest, reason);
             else if (newest > open.covers || reason !== open.reason) readsInFlight.set(read, { covers: Math.max(newest, open.covers), again: true, reason });
@@ -3093,11 +3090,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         case "group": {
           const group = frame.group as Partial<Group> & { id: string };
-          markVisibleGroupThreadsRead(stateRef.current, group, document.hasFocus());
+          markVisibleGroupThreadsRead(stateRef.current, group, document.hasFocus() && !listCoversChat());
           rawDispatch({ type: "groupPatched", group });
           break;
         }
         case "notify":
+          bumpPeripheralVersion("notifications");
           // The wrapped dispatch: only it PATCHes unread:false back to the server.
           showNotification(
             frame.notification,
@@ -3190,7 +3188,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           break;
       }
     };
-    const stopLive = openLiveEvents({
+    const stopLive = openLiveFromBoot((since) => openLiveEvents({ since, // suyuan fork: the stream resumes from the start's list
       onOpen: () => { forgetSharedSession(); rawDispatch({ type: "connected", value: true }); },
       onError: () => { forgetSharedSession(); rawDispatch({ type: "connected", value: false }); },
       onSnapshotRequired: () => {
@@ -3207,7 +3205,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const queued = withoutScreenPixels(frame as ServerFrame); // the store reads only a screen frame's botId
         if (hydrated) store.enqueueFrame(queued, frame.kind === "live.call" || frame.kind === "inbox.changed"); else pendingFrames.push(queued);
       },
-    });
+    }));
     return () => {
       alive = false;
       clearTimeout(hydrationFallback);

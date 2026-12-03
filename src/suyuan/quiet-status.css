@@ -9,6 +9,14 @@
   display: none;
 }
 
+/* A bot whose avatar is a shape (squircle, diamond, star: most of his) has no face to show it is thinking: upstream
+   draws that avatar as three dots in the bot's color, which sat beside the three dots here as a second set (12-02
+   recording, shopping). On Simple mode's line (TurnPresence.tsx marks it `data-turn-simple`) a shape avatar is left out,
+   thinking or working alike, so the line stays the one set of dots and nothing swaps as steps start and end. */
+.turn-presence[data-turn-simple] [data-object-body] {
+  display: none;
+}
+
 .turn-phrase-quiet::before {
   content: "";
   display: block;

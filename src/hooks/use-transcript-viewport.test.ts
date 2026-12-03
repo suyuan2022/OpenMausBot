@@ -608,6 +608,9 @@ describe("transcript viewport", () => {
   it("loads an older page on an upward scroll when the whole thread so far is too short to scroll (#4365)", () => {
     scroller.clientHeight = 10_000;
     const view = mount({ messages: rows(50), hasMore: true });
+    // suyuan fork (12-02): a view its rows do not fill asks for the page before by itself; the store sends one request.
+    expect(dispatched).toEqual([{ type: "loadOlderMessages", threadId: "thread" }]);
+    dispatched = [];
     view.act(() => view.current.scrollHandlers.onWheel({ deltaY: -40 } as never));
     expect(dispatched).toEqual([{ type: "loadOlderMessages", threadId: "thread" }]);
   });
@@ -899,5 +902,173 @@ describe("a switch draws the newest rows first", () => {
     store.state.focusMessage = { threadId: "third", messageId: "m700", nonce: 7, consumed: false };
     view.rerender({ threadId: "third", messages: rows(80, 700) });
     expect(view.current.drawFrom).toBeUndefined();
+  });
+});
+
+describe("mobile scroll stability regressions", () => {
+  it("keeps the prepended-scroll anchor intact across the loadingOlder re-render so history does not jump", () => {
+    const dispatched: Array<{ type?: string }> = [];
+    store.dispatch = (action) => { dispatched.push(action as { type?: string }); };
+    const initial = rows(100, 200);
+    const view = mount({ messages: initial, hasMore: true });
+    // Scroll up near the top so loadOlderMessages is requested.
+    view.act(() => {
+      view.current.scrollHandlers.onWheel({ deltaY: -100 } as never);
+      scroller.scrollTop = 20;
+      view.current.scrollHandlers.onScroll();
+    });
+    expect(dispatched.some((action) => action.type === "loadOlderMessages")).toBe(true);
+    const anchorTopBefore = scroller.scrollTop;
+    // Intermediate re-render while server page is still in flight (same messages[0].id).
+    store.state.loadingOlder = { thread: true };
+    view.rerender({ messages: initial, hasMore: true });
+    // Now 80 older messages arrive at the front.
+    const older = rows(80, 120);
+    store.state.loadingOlder = {};
+    view.rerender({ messages: [...older, ...initial], hasMore: true });
+    const shiftedIndex = view.current.windowedMessages.findIndex((row) => row.id === initial[0]!.id);
+    expect(shiftedIndex).toBeGreaterThan(0);
+    expect(scroller.scrollTop, "scroll offset advances by the newly mounted rows instead of jumping to top").toBe(anchorTopBefore + shiftedIndex * ROW);
+  });
+
+  it("does not re-arm bottom follow on sub-threshold touch jitter when reading near the bottom", () => {
+    const view = mount({ messages: rows(40) });
+    view.act(() => {
+      view.current.scrollHandlers.onTouchStart({ touches: [{ clientY: 200 }] } as never);
+      // Finger moves down 20px (scrolling up into history) -> leaves bottom.
+      view.current.scrollHandlers.onTouchMove({ touches: [{ clientY: 220 }] } as never);
+    });
+    expect(view.current.following).toBe(false);
+    // Tiny 2px finger jitter while still near bottom must NOT snap back to following.
+    view.act(() => {
+      view.current.scrollHandlers.onTouchMove({ touches: [{ clientY: 218 }] } as never);
+    });
+    expect(view.current.following).toBe(false);
+  });
+
+  it("releases bottom follow on a non-programmatic upward onScroll even without a preceding touchmove, so later image growth does not slam back to bottom", () => {
+    const view = mount({ messages: rows(40) });
+    expect(view.current.following).toBe(true);
+    const bottom = scroller.scrollTop;
+    // Simulate iOS native scroll decreasing scrollTop directly (no touchmove / wheel delivered).
+    view.act(() => {
+      scroller.scrollTop = bottom - 300;
+      view.current.scrollHandlers.onScroll();
+    });
+    expect(view.current.following).toBe(false);
+    // An image finishes loading and grows scrollHeight by 120px: ResizeObserver must NOT snap back to bottom!
+    scroller.extra += 120;
+    for (const cb of resized) cb();
+    expect(scroller.scrollTop).toBe(bottom - 300);
+  });
+
+  it("continues paging older messages automatically when a fetched page adds no visible rows", () => {
+    const dispatched: Array<{ type?: string }> = [];
+    store.dispatch = (action) => { dispatched.push(action as { type?: string }); };
+    const initial = rows(40, 200);
+    const view = mount({ messages: initial, hasMore: true });
+    view.act(() => {
+      view.current.scrollHandlers.onWheel({ deltaY: -100 } as never);
+      scroller.scrollTop = 10;
+      view.current.scrollHandlers.onScroll();
+    });
+    const firstCount = dispatched.filter((action) => action.type === "loadOlderMessages").length;
+    expect(firstCount).toBe(1);
+    // Loading starts, then finishes with 0 visible rows added (e.g. a page full of filtered activity rows).
+    store.state.loadingOlder = { thread: true };
+    view.rerender({ messages: initial, hasMore: true });
+    store.state.loadingOlder = {};
+    view.rerender({ messages: initial, hasMore: true });
+    for (const frame of frames.splice(0)) frame(0);
+    expect(dispatched.filter((action) => action.type === "loadOlderMessages").length).toBe(2);
+    // Repeated empty/failed pages cap at MAX_AUTO_PREPEND_STREAK instead of looping forever.
+    for (let i = 0; i < 6; i++) {
+      store.state.loadingOlder = { thread: true };
+      view.rerender({ messages: initial, hasMore: true });
+      store.state.loadingOlder = {};
+      view.rerender({ messages: initial, hasMore: true });
+      for (const frame of frames.splice(0)) frame(0);
+    }
+    const cappedCount = dispatched.filter((action) => action.type === "loadOlderMessages").length;
+    expect(cappedCount).toBeLessThanOrEqual(5);
+  });
+
+  it("fills a view the newest page leaves nearly empty, while the reader is at the end", () => {
+    const asks = () => dispatched.filter((action) => (action as { type?: string }).type === "loadOlderMessages").length;
+    // The newest page held 200 tool steps the chat does not draw and two lines: two rows, far short of the view.
+    let held = rows(2, 1_000);
+    const view = mount({ messages: held, hasMore: true });
+    expect(asks(), "the page before comes by itself").toBe(1);
+    expect(view.current.following).toBe(true);
+    store.state.loadingOlder = { thread: true };
+    view.rerender({});
+    expect(asks()).toBe(1);
+    // That page had three more rows to draw: still short of the view, so the one before it is asked for too.
+    held = [...rows(3, 997), ...held];
+    store.state.loadingOlder = {};
+    view.rerender({ messages: held });
+    expect(asks()).toBe(2);
+    store.state.loadingOlder = { thread: true };
+    view.rerender({});
+    held = [...rows(30, 967), ...held];
+    store.state.loadingOlder = {};
+    view.rerender({ messages: held });
+    expect(asks(), "a filled view asks for nothing more").toBe(2);
+    expect(view.current.following).toBe(true);
+    expect(view.current.windowedMessages).toHaveLength(35);
+    expect(scroller.scrollTop, "and the chat still sits at its end").toBe(scroller.bottom);
+  });
+
+  it("stops filling after a few pages that add nothing, and asks for none when there is no history left", () => {
+    const asks = () => dispatched.filter((action) => (action as { type?: string }).type === "loadOlderMessages").length;
+    const view = mount({ messages: rows(2, 1_000), hasMore: true });
+    for (let page = 0; page < 12; page++) {
+      store.state.loadingOlder = { thread: true };
+      view.rerender({});
+      store.state.loadingOlder = {};
+      view.rerender({});
+    }
+    expect(asks(), "a request that keeps failing is not asked for forever").toBe(5);
+    view.unmount();
+    dispatched = [];
+    mount({ messages: rows(2), hasMore: false });
+    expect(asks()).toBe(0);
+  });
+
+  it("keeps the rows a reader went back down to when a slow older page lands on a full window", () => {
+    const scrollTo = (top: number) => view.act(() => {
+      scroller.scrollTop = top;
+      view.current.scrollHandlers.onScroll();
+    });
+    const topId = () => view.current.windowedMessages[Math.floor(scroller.scrollTop / ROW)]!.id;
+    let held = rows(240, 1_000);
+    const view = mount({ messages: held, hasMore: true });
+    view.act(() => view.current.scrollHandlers.onWheel({ deltaY: -40 } as never));
+    while (view.current.hiddenCount > 0) {
+      scrollTo(900);
+      scrollTo(100);
+    }
+    dispatched = [];
+    scrollTo(900);
+    scrollTo(100);
+    expect(dispatched).toEqual([{ type: "loadOlderMessages", threadId: "thread" }]);
+    expect(view.current.windowedMessages).toHaveLength(TRANSCRIPT_WINDOW_MAX);
+    // The page is slow, and the reader goes back down to the last rows, a little short of the end.
+    store.state.loadingOlder = { thread: true };
+    view.rerender({});
+    scrollTo(scroller.bottom - 60);
+    expect(view.current.following).toBe(false);
+    const reading = topId(), newest = held.at(-1)!.id;
+    held = [...rows(200, 800), ...held];
+    store.state.loadingOlder = {};
+    view.rerender({ messages: held, hasMore: true });
+    expect(view.current.laterCount, "no row the reader was on waits below a button").toBe(0);
+    expect(view.current.windowedMessages.at(-1)!.id).toBe(newest);
+    expect(topId(), "the row at the top stays the row at the top").toBe(reading);
+    expect(view.current.windowedMessages.length).toBeLessThanOrEqual(TRANSCRIPT_WINDOW_MAX);
+    // The older rows are still a scroll away: going back up steps into them.
+    scrollTo(900);
+    scrollTo(100);
+    expect(view.current.windowedMessages[0]!.id).toBe(`m${1_000 - TRANSCRIPT_WINDOW_STEP}`);
   });
 });

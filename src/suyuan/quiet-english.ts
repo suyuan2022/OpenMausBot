@@ -10,7 +10,11 @@
 // stopped mid-turn) keeps its last line as its answer. A line with no turn keeps v1's rule: out once its bot has said
 // something after it, before the person speaks again. A line that carries more than words stays (a file, a card, an
 // automation's report), and so do the pinned message, the first unread one, a link, a table, a code block or math.
+import { useSyncExternalStore } from "react";
+import { isQuietSimpleRow } from "../../shared/suyuan/quiet-rows";
 import { oneConversation } from "./home";
+
+export { isQuietSimpleRow };
 
 const CHINESE = /[㐀-鿿豈-﫿　-〿＀-￯]/;
 const LATIN = /[A-Za-z]/;
@@ -24,7 +28,25 @@ export function allEnglish(text: string): boolean {
   return LATIN.test(text) && !CHINESE.test(text) && !KEPT.test(text);
 }
 
-type Line = { id: string; role: string; kind: string; text?: string | null; turnId?: string; turnTerminal?: boolean; from?: { botId: string } | null };
+type Line = {
+  id: string;
+  role: string;
+  kind: string;
+  text?: string | null;
+  turnId?: string;
+  turnTerminal?: boolean;
+  from?: { botId: string } | null;
+  reaction?: unknown;
+  helperFollowup?: unknown;
+  dataResult?: unknown;
+  comm?: unknown;
+  threadRef?: unknown;
+  relay?: unknown;
+  checkBack?: unknown;
+  tool?: { name: string } | null;
+  compaction?: { fresh?: boolean } | null;
+  attachments?: readonly unknown[] | null;
+};
 
 const plainWords = (message: object) =>
   Object.entries(message).every(([key, value]) => PLAIN.has(key) || value == null || (Array.isArray(value) && value.length === 0));
@@ -59,30 +81,77 @@ export function withoutEnglishSteps<M extends Line>(messages: M[], keep: readonl
 }
 
 let unreadLine: string | null = null;
+let toolCallsShown = false;
+let advancedMode = false;
+let quietVersion = 0;
+let notifyQueued = false;
+const quietListeners = new Set<() => void>();
+
+function bumpQuietVersion(): void {
+  quietVersion += 1;
+  if (notifyQueued || quietListeners.size === 0) return;
+  notifyQueued = true;
+  queueMicrotask(() => {
+    notifyQueued = false;
+    for (const listener of quietListeners) listener();
+  });
+}
+
+function subscribeQuiet(listener: () => void): () => void {
+  quietListeners.add(listener);
+  return () => { quietListeners.delete(listener); };
+}
+
+/** Reactive counter that bumps whenever Simple-mode filtering inputs (showToolCalls, unreadLine, advancedMode) change. */
+export function useQuietChatVersion(): number {
+  return useSyncExternalStore(subscribeQuiet, () => quietVersion, () => quietVersion);
+}
 
 /** The shell's first unread message (useSuyuan, while it renders): the chat's new-messages line sits above it. */
 export function noteUnreadLine(id: string | null): void {
+  if (unreadLine === id) return;
   unreadLine = id;
+  bumpQuietVersion();
+}
+
+/** Whether the user enabled tool-call chips in settings (useSuyuan, while it renders). */
+export function noteShowToolCalls(shown: boolean): void {
+  if (toolCallsShown === shown) return;
+  toolCallsShown = shown;
+  bumpQuietVersion();
+}
+
+/** Whether the interface is currently in Advanced mode (useSuyuan, while it renders). */
+export function noteAdvancedMode(advanced: boolean): void {
+  if (advancedMode === advanced) return;
+  advancedMode = advanced;
+  bumpQuietVersion();
 }
 
 /** The chat's messages as Simple mode shows them, once the app shell says each bot has one conversation; upstream's
  * otherwise, so a test that never mounts the shell sees upstream's chat. */
 export function quietChat<M extends Line>(messages: M[], pinned?: string): M[] {
-  return oneConversation() ? withoutEnglishSteps(messages, [pinned, unreadLine]) : messages;
+  if (!oneConversation()) return messages;
+  const keep = [pinned, unreadLine];
+  const noEnglish = withoutEnglishSteps(messages, keep);
+  const filtered = noEnglish.filter((message) => keep.includes(message.id) || !isQuietSimpleRow(message, toolCallsShown));
+  return filtered.length === noEnglish.length ? noEnglish : filtered;
 }
 
 /** Words still arriving that Simple mode leaves out until their turn ends: a running turn's English. */
 export function quietLive(text: string): boolean {
-  return oneConversation() && allEnglish(text);
+  return !advancedMode && oneConversation() && allEnglish(text);
 }
 
 /** Whether a transcript window stops at the chat's end as Simple mode shows it: after its last row only lines the chat
  * leaves out, so the words still arriving draw after it (src/state/live-reply.ts). */
 export function endsShown(windowed: readonly { id: string }[], transcript: readonly Line[]): boolean {
-  const last = windowed.at(-1)?.id;
-  if (!oneConversation() || last === undefined) return false;
+  if (advancedMode || !oneConversation()) return false;
+  const shown = quietChat([...transcript]);
+  if (windowed.length === 0) return shown.length === 0;
+  const last = windowed.at(-1)!.id;
   const at = transcript.findLastIndex((message) => message.id === last);
   if (at < 0) return false;
-  const shown = new Set(withoutEnglishSteps([...transcript]).map((message) => message.id));
-  return transcript.slice(at + 1).every((message) => !shown.has(message.id));
+  const shownIds = new Set(shown.map((message) => message.id));
+  return transcript.slice(at + 1).every((message) => !shownIds.has(message.id));
 }
