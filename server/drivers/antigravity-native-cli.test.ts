@@ -534,7 +534,8 @@ describe.skipIf(WINDOWS)("a native CLI set as the engine's own path", () => {
       { type: "text", text: "/learn what we did" },
       { type: "text", text: expect.stringContaining(MEMORY.trim()) },
     ]);
-    expect(thread.setups()).toEqual([expect.objectContaining({ method: "session/new", meta: { antigravity: { systemPrompt: { append: RULES } } } })]);
+    // suyuan fork: AntigravityDriver always includes search_web in disabledTools.
+    expect(thread.setups()).toEqual([expect.objectContaining({ method: "session/new", meta: { antigravity: { systemPrompt: { append: RULES }, disabledTools: ["search_web"] } } })]);
 
     expect(await thread.send("again", RULES, MEMORY)).toEqual([{ type: "text", text: "again" }]);
     expect(thread.setups()).toHaveLength(1);
@@ -545,7 +546,7 @@ describe.skipIf(WINDOWS)("a native CLI set as the engine's own path", () => {
       { type: "text", text: expect.stringContaining(MEMORY.trim()) },
     ]);
     expect(thread.setups().at(-1)).toEqual(expect.objectContaining({
-      method: "session/resume", sessionId: thread.sessionId(), meta: { antigravity: { systemPrompt: { append: revised } } },
+      method: "session/resume", sessionId: thread.sessionId(), meta: { antigravity: { systemPrompt: { append: revised }, disabledTools: ["search_web"] } },
     }));
   }, 90_000);
 
@@ -554,7 +555,8 @@ describe.skipIf(WINDOWS)("a native CLI set as the engine's own path", () => {
     const [first, ...rest] = await thread.send("hello", RULES, MEMORY);
     expect(first.text).toBe(`${RULES}${MEMORY}\n\nhello`);
     expect(rest).toEqual([]);
-    expect(thread.setups()).toEqual([expect.not.objectContaining({ meta: expect.anything() })]);
+    // suyuan fork: AntigravityDriver always includes search_web in disabledTools.
+    expect(thread.setups()).toEqual([expect.objectContaining({ method: "session/new", meta: { antigravity: { disabledTools: ["search_web"] } } })]);
   }, 90_000);
 
   /** One turn at `approvalMode` whose runtime asks about `toolCall`; a card that opens is denied. */

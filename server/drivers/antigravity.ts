@@ -60,6 +60,7 @@ import { AntigravityProcesses } from "./antigravity-processes.ts";
 import { VERIFICATION_TEMP_KEY, scheduleAntigravityTempSweep } from "./antigravity-temp.ts";
 import { augmentedPath } from "../env-path.ts";
 import { argonAtMostMedium, withoutArgonHigh } from "../suyuan/argon-thinking.ts";
+import { withDisabledAntigravityTools } from "../suyuan/antigravity-disabled-tools.ts";
 import { killCliTree } from "../procs.ts";
 import { bundledEngineCatalog } from "../model-manifest/bundled.ts";
 import { currentEngineCatalog } from "../model-manifest/manifest.ts";
@@ -261,7 +262,7 @@ const support: AcpSupport = {
     },
   },
   processStarted: (child, instanceId) => launched.get(instanceId)?.nativeCli === true ? trackNative(instanceId, child) : runtimeProcesses.track(instanceId, child),
-  sessionSetupParams: antigravitySessionSetup,
+  sessionSetupParams: (initialized, system) => withDisabledAntigravityTools(antigravitySessionSetup(initialized, system)),
   sessionSystemPrompt: (initialized, instanceId) => launched.get(instanceId)?.nativeCli === true && antigravityTakesSystemPrompt(initialized),
   // One model family's quota is not the account's: Gemini and the models that share another allowance keep running.
   limitFacts: (_text, model) => antigravityLimitFacts(model, [...support.models.options.map((option) => option.id), ...offeredModels]),

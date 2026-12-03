@@ -18,6 +18,7 @@
 | 自建网页推送（Web Push） | 闭源 iOS App 无法自托管推送；Safari PWA 收通知，撤销设备时退订 | `public/suyuan-push-sw.js`、`server/suyuan/web-push*.ts`、`src/suyuan/*web-push*` | 可问上游 |
 | 关闭投机预总结 | 默认 `OMB_WARM_SUMMARY=0`，防抢跑折叠丢上下文，其余交上游原生 | `server/suyuan/register.ts` | 仅自用 |
 | ACP 额外目录穿透 | 让 Antigravity 等非 Claude 引擎读工作区与共用技能并隔离会话键 | `server/suyuan/acp-extra-dirs.ts` | 候选提 PR |
+| 禁用 Antigravity 内置搜索 | 在 `session/new`/`load`/`resume` 一律禁 `search_web`（保留 `run_workflow`），防慢搜绕开 `web-tools` | `server/suyuan/antigravity-disabled-tools.ts` | 仅自用 |
 | 附件缓存与接入小修 | 单人模式图片/头像长缓存 + SW 1GB 本地缓存池省带宽；Codex 别名；`screenMcpServers`；热重载 | `server/suyuan/attachment-cache.ts`、`public/suyuan-push-sw.js`、`codex-official-alias.ts`、`config-reload*.ts` | 缓存候选提 PR |
 | 自动化汇报与触发增强 | 定时/派活首轮立即汇报与恢复；纯文本免模型提醒、`check_first`、`run_with` | `server/suyuan/automation-report-turns.ts`、`plain-reminder.ts`、`check-first.ts`、`run-with.ts` | 仅自用 |
 | 停轮、中文喊停与切模型 | 喊停不连坐队友；中文停手口令防抢答；派活单次指定 `model_selection` | `server/suyuan/stop-turn-only.ts`、`chinese-stop.ts`、`handoff-model.ts` | 仅自用 |

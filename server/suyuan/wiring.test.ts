@@ -24,6 +24,14 @@ describe("suyuan-v2 thin-fork wiring", () => {
     expect(source("shared/system-message-guard.ts")).not.toContain("thought-leak");
   });
 
+  it("always disables Antigravity built-in search_web on session/new, session/load, and session/resume", () => {
+    const driver = source("server/drivers/antigravity.ts");
+    expect(driver).toContain('from "../suyuan/antigravity-disabled-tools.ts"');
+    expect(driver).toContain("sessionSetupParams: (initialized, system) => withDisabledAntigravityTools(antigravitySessionSetup(initialized, system)),");
+    const core = source("server/drivers/acp/core.ts");
+    expect(core.match(/\.\.\.support\.sessionSetupParams\?\.\(init, heldSystem\(\)\)/g)).toHaveLength(2);
+  });
+
   it("caps Argon in discovery, saved catalogs, live choices and native session selection", () => {
     const driver = source("server/drivers/antigravity.ts");
     expect(driver).toContain('from "../suyuan/argon-thinking.ts"');

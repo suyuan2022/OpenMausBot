@@ -274,7 +274,8 @@ describe("the session setup for releases that write a workflow skill file", () =
 
   it("rides the turn's session/new on the pinned release and not on another", async () => {
     ensureDirs();
-    for (const [version, meta] of [["1.4.3", { antigravity: { disabledTools: ["run_workflow"] } }], ["1.1.1", undefined]] as const) {
+    // suyuan fork: AntigravityDriver always appends search_web to disabledTools.
+    for (const [version, meta] of [["1.4.3", { antigravity: { disabledTools: ["run_workflow", "search_web"] } }], ["1.1.1", { antigravity: { disabledTools: ["search_web"] } }]] as const) {
       const fake = fakeRuntime();
       const dump = join(fake.directory, "dump.json");
       const instanceId = `antigravity-meta-${version}`;
