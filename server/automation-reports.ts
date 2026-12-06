@@ -17,20 +17,22 @@ import { hostTimeZone } from "./turn-clock.ts";
 import { AUTHORITY, fromNote, routineWho } from "./provenance-label.ts";
 import {
   collectRecoverableRoutineTurns, extractTurnReport, findPostedRunFailure, findPostedRunReply,
-  hasPostedRunReply, runReportFailureKey, runReportReplyKey, shouldDeliverAutomationTurn, type TurnAttachment,
+  hasPostedRunReply, isQuietAutomationReply, runReportFailureKey, runReportReplyKey,
+  shouldDeliverAutomationTurn, shouldNotifyAutomationTurn, stripLeadingProgressNote, type TurnAttachment,
 } from "./suyuan/automation-report-turns.ts";
+import type { AutomationQuietHours } from "./suyuan/automation-quiet-hours.ts";
 
-const QUIET = /^[\s*_`"'.!-]*nothing new[\s*_`"'.!-]*$/i;
 const NEEDS_INPUT = /^\s*needs input:\s*/i;
 
 export type RunReply = { quiet: true } | { quiet: false; text: string; question?: string };
 
-/** What a run's last reply says to the person. Its last line alone being NOTHING NEW keeps the run quiet. */
+/** What a run's last reply says to the person. Its last line being NOTHING NEW (even glued after a progress note) keeps the run quiet. */
 export function readRunReply(text: string, attached = false): RunReply {
-  const lines = text.trim().split(/\r?\n/);
-  if (QUIET.test(lines.at(-1) ?? "") || (!text.trim() && !attached)) return { quiet: true };
-  const question = needsInputQuestion(text);
-  if (question === undefined) return { quiet: false, text: text.trim() };
+  if (isQuietAutomationReply(text) || (!text.trim() && !attached)) return { quiet: true };
+  const cleaned = stripLeadingProgressNote(text);
+  const lines = cleaned.split(/\r?\n/);
+  const question = needsInputQuestion(cleaned);
+  if (question === undefined) return { quiet: false, text: cleaned };
   const at = lines.findLastIndex((line) => NEEDS_INPUT.test(line));
   return { quiet: false, text: [...lines.slice(0, at), lines[at]!.replace(NEEDS_INPUT, ""), ...lines.slice(at + 1)].join("\n").trim(), question };
 }
@@ -123,6 +125,8 @@ export interface AutomationReportDeps {
   /** A line the app adds under a run's reply or its failure line, in the language of the chat it reports to, taken once
    * (host/refused-lending.ts, host/no-terminal.ts): it is said even when the bot's reply is quiet. */
   notes?: { has(runId: string): boolean; take(runId: string, language: string | undefined): string | null };
+  /** suyuan fork: holds automated routine deliveries during quiet hours until the window ends. */
+  quietHours?: AutomationQuietHours;
 }
 
 /** The reply with the app's own line under it, apart from the bot's words. */
@@ -220,6 +224,10 @@ export function createAutomationReports(deps: AutomationReportDeps) {
       return true;
     }
     if (deps.busy(target.bot.id, target.threadId)) return false;
+    if (deps.quietHours?.shouldHold(run)) {
+      deps.quietHours.scheduleFlush(flush);
+      return false;
+    }
     if (line.kind === "card") {
       writeCopy(line, target);
       return true;
@@ -282,7 +290,7 @@ export function createAutomationReports(deps: AutomationReportDeps) {
     deps.routines()?.noteReport(run.id, { state: "posted", threadId: target.threadId, messageId: posted.id });
     deps.wrote(target.bot, target.threadId);
     if (reply.question !== undefined || routineRunNeedsReview(run)) store.patchTask(target.bot.id, target.threadId, { unread: true });
-    if (!recovered) {
+    if (shouldNotifyAutomationTurn({ intermediate: line.intermediate, recovered, question: reply.question })) {
       const summary = reply.question ?? (reply.text || (files[0] && "name" in files[0] && files[0].name) || "Attachment");
       deps.notify(reply.question ? "question" : "done", target.bot, target.threadId, `${run.routineName}: ${summary}`, { messageId: posted.id, routineId: run.routineId, ...(run.threadId ? { executionThreadId: run.threadId } : {}) });
     }
@@ -371,6 +379,8 @@ export function createAutomationReports(deps: AutomationReportDeps) {
     }
   });
 
+  deps.quietHours?.registerFlush(flush);
+
   return {
     flush,
     /** A run's turn ended: each non-quiet turn delivers its reply and turn attachments to the chat it reports to. */
@@ -397,6 +407,17 @@ export function createAutomationReports(deps: AutomationReportDeps) {
             ...(intermediate ? { intermediate: true } : {}),
           });
         } else if (!intermediate) {
+          for (const [entryKey, entry] of waiting) {
+            if (entryKey === key || entry.kind !== "reply" || entry.run.id !== run.id || !entry.intermediate) continue;
+            const entryExtracted = entry.messageId === null
+              ? { source: undefined, attachments: entry.attachments ?? [] }
+              : extractTurnReport(run.threadId ? store.activePath(run.threadId) : [], entry.turnId, entry.messageId);
+            const entryAttachments = entry.attachments ?? entryExtracted.attachments;
+            const entryReply = readRunReply(entryExtracted.source?.text ?? "", entryAttachments.length > 0);
+            if (entryAttachments.length === 0 && (entryReply.quiet || entryReply.question === undefined)) {
+              waiting.delete(entryKey);
+            }
+          }
           const prior = hasPostedRunReply(store.messagesFor(target.threadId), run.id) || hasQueuedReply(run.id, key);
           if (prior) return;
           if (lastSaidFailed(run, target.threadId, key)) {
@@ -409,8 +430,10 @@ export function createAutomationReports(deps: AutomationReportDeps) {
         const noted = !intermediate ? withNote(reply, deps.notes?.take(run.id, deps.threadLanguage?.(run.threadId!)) ?? null) : reply;
         if (noted.quiet) {
           if (!intermediate) deps.routines()?.noteReport(run.id, { state: "quiet" });
-        } else if (bot) {
-          deps.notify("done", bot, run.threadId!, noted.text || (attachments[0] && "name" in attachments[0] && attachments[0].name) || "Attachment", { ...(source ? { messageId: source.id } : {}), routineId: run.routineId, executionThreadId: run.threadId! });
+        } else if (bot && shouldNotifyAutomationTurn({ intermediate, question: noted.question })) {
+          const send = () => deps.notify(noted.question ? "question" : "done", bot, run.threadId!, noted.question ?? (noted.text || (attachments[0] && "name" in attachments[0] && attachments[0].name) || "Attachment"), { ...(source ? { messageId: source.id } : {}), routineId: run.routineId, executionThreadId: run.threadId! });
+          if (deps.quietHours) deps.quietHours.deferOrRun(run, send, `direct-reply:${run.id}:${turnKey ?? ""}`);
+          else send();
         }
       }
     },

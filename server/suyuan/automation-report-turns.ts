@@ -32,6 +32,60 @@ export function shouldDeliverAutomationTurn(
   return run.target === "bot" && Boolean(run.threadId) && (run.status === "completed" || (run.status === "waiting" && !run.asked));
 }
 
+/** Whether a delivered routine turn should trigger a phone/desktop notification.
+ * Intermediate waiting-on-teammates turns stay in the chat transcript without buzzing the phone unless they ask a question. */
+export function shouldNotifyAutomationTurn(options: {
+  intermediate?: boolean;
+  recovered?: boolean;
+  question?: string;
+}): boolean {
+  if (options.recovered) return false;
+  if (options.intermediate && options.question === undefined) return false;
+  return true;
+}
+
+const STANDALONE_QUIET = /^[\s*_`"'.!-]*nothing new[\s*_`"'.!。！-]*$/i;
+const TRAILING_UPPER_QUIET = /^(.*?)([。！？.!?;；])\s*[*_`"']*NOTHING NEW[*_`"'.!。！\s-]*$/;
+const TRAILING_ANY_QUIET = /^(.*?)[\s，,、。！？.!?;；：:]*[*_`"']*nothing new[*_`"'.!。！\s-]*$/i;
+const PROGRESS_LEAD_EMOJI = /^(?:[\s⏳⌛🔄📝🔍📌✅]|🛠️)+/u;
+const PROGRESS_STARTER = /^(?:正在|等待|准备|先|马上|即将|现在开始|接下来)/;
+const PROGRESS_VERB = /(?:记录|更新|写入|标记|核对|拉取|检查|同步|保存|整理|生成|排查|收尾|发给|发出|发送|处理|查一下|看一眼|确认|汇总|补充|读取|导出|落盘|截止点|游标|日志)/;
+const PROGRESS_ENDING = /(?:马上发给你|完成后发[出送](?:本轮结果)?|马上收尾|稍后发给你|完成后汇报)[。！.!]*$/;
+
+export function isProgressSentence(sentence: string): boolean {
+  const cleaned = sentence.replace(PROGRESS_LEAD_EMOJI, "").trim();
+  if (!cleaned || cleaned.length > 60) return false;
+  if (PROGRESS_ENDING.test(cleaned)) return true;
+  return PROGRESS_STARTER.test(cleaned) && PROGRESS_VERB.test(cleaned);
+}
+
+/** True when a routine reply ends with NOTHING NEW, including when a progress note sticks on the same line. */
+export function isQuietAutomationReply(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  const lastLine = (trimmed.split(/\r?\n/).at(-1) ?? "").trim();
+  if (STANDALONE_QUIET.test(lastLine)) return true;
+  if (TRAILING_UPPER_QUIET.test(lastLine)) return true;
+  const trailing = TRAILING_ANY_QUIET.exec(lastLine);
+  if (trailing) {
+    const prefix = trailing[1]!.trim();
+    if (!prefix || isProgressSentence(prefix)) return true;
+  }
+  return false;
+}
+
+/** Strip a single leading progress sentence when substantive reply text follows it. */
+export function stripLeadingProgressNote(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return trimmed;
+  const match = /^([^\r\n。]+(?:。|\r?\n))([\s\S]+)$/.exec(trimmed);
+  if (!match) return trimmed;
+  const [, first, rest] = match;
+  const body = rest!.trim();
+  if (!body || !isProgressSentence(first!.trim())) return trimmed;
+  return body;
+}
+
 /** Unique queue key per run turn so two turns waiting on a busy main chat do not overwrite each other. */
 export function runReportReplyKey(runId: string, turnKey?: string): string {
   return turnKey ? `reply:${runId}:${turnKey}` : `reply:${runId}`;

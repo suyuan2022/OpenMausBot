@@ -514,4 +514,24 @@ describe("suyuan-v2 thin-fork wiring", () => {
     expect(composer).toContain("resolveSuyuanFollowUp(");
     expect(composer).toContain("suyuanFollowUpChoices(");
   });
+
+  it("wires public pairing default-close gate and 00:00–10:00 automation quiet hours + glued NOTHING NEW cleanup", () => {
+    const reg = source("server/suyuan/register.ts");
+    expect(reg).toContain("createPublicPairingRoutes");
+    expect(reg).toContain("export function refusePublicPairing(");
+    expect(reg).toContain("export const automationQuietHours = createAutomationQuietHours();");
+
+    const index = source("server/index.ts");
+    expect(index).toContain("automationQuietHours, refusePublicPairing");
+    expect(index).toContain("quietHours: automationQuietHours");
+    expect(index).toContain("refusePublicPairing(req, res, method, path, Boolean(CLOUD_HOME || HOSTED_WORKSPACE))");
+    expect(index).toContain("automationQuietHours.deferOrRun(run, () => notify(buildNotification(\"routine-failed\"");
+    expect(index).toContain("if (!automationQuietHours.shouldHold(run)) notify(buildNotification(\"routine-deferred\"");
+
+    const reports = source("server/automation-reports.ts");
+    expect(reports).toContain("isQuietAutomationReply(text)");
+    expect(reports).toContain("stripLeadingProgressNote(text)");
+    expect(reports).toContain("shouldNotifyAutomationTurn({");
+    expect(reports).toContain("deps.quietHours?.shouldHold(run)");
+  });
 });
