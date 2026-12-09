@@ -41,6 +41,7 @@
 | 公网配对默认关闭与开窗 | 公网配对入口默认 403 拒绝（已登录态零影响），需绑新设备时仅本机开限时窗口（默认 5 分钟自动关） | `server/suyuan/public-pairing-gate.ts`、`scripts/suyuan/public-pairing.sh` | 仅自用 |
 | 自动任务免打扰与防空推 | 自动任务与失败通知 00:00–10:00 攒到 10 点统一发，等队友中间轮不单独推手机，进度句粘 NOTHING NEW 判安静并剥开头进度句 | `server/suyuan/automation-quiet-hours.ts`、`automation-report-turns.ts` | 仅自用 |
 | 显式分段多气泡独立入库 | 约定独立行 `<<<SPLIT>>>` 服务端拆多条独立消息（覆盖定时任务投递与 1:1 聊天，限 8 条防刷屏，代码块与群聊不误拆），整轮仅 1 次推送/收件箱指首条，后续定时气泡隐抬头紧凑叠排、流式藏标记无重影 | [docs/suyuan/multi-bubble-split.md](docs/suyuan/multi-bubble-split.md) | 仅自用 |
+| 续接防历史泛滥与全引擎预算守卫 | 修压缩后断层把上千条旧消息当未读回灌的 2 轮死循环，给未读补发设硬上限并自愈旧游标；ACP 媒体链接只扫最新用户消息防旧图重挂；全引擎按上限先裁历史与召回保最新提问不被截断 | `server/suyuan/unseen-prompt-guard.ts`、`delta-context.ts`、`resume-plan.ts`、`acp/core.ts` | 候选提 PR |
 
 ## 硬红线与仓库外依赖
 

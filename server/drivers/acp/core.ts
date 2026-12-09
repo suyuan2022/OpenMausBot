@@ -27,7 +27,7 @@ import { acpCapabilities } from "./capabilities.ts"; import { readAcpMediaLinks 
 import { acpNativeLogMessage } from "./tool-log.ts";
 import { stripLeakedSystemHarnessMessages } from "../../../shared/system-message-guard.ts";
 import { ANTIGRAVITY_UNAVAILABLE, antigravityReplyDelta, antigravityText, checkedPromptOutcome, retryAuthenticate, retryErrorReply, TransientAcpAuthError } from "../../suyuan/acp-resilience.ts";
-import { visibleThinkingLevels, withoutArgonHigh } from "../../suyuan/argon-thinking.ts";
+import { visibleThinkingLevels, withoutArgonHigh } from "../../suyuan/argon-thinking.ts"; import { extractLatestTurnMediaScope, fitAcpPromptText } from "../../suyuan/unseen-prompt-guard.ts";
 import { formatQuietLimit, lastSeenPhrase, LIMIT_WORDS, promptIdleTimeoutMs, type LogSignal } from "./quiet-status.ts"; import { startAcpQuietWatch } from "./quiet-watch.ts"; import { AppliedConfig } from "./applied-config.ts"; import { modelRefused, roomForReadBeside, startupRefresh } from "./startup-refresh.ts"; import { stderrFailureOf, watchStderrFailure, type StderrFailure } from "./harness-failure.ts"; import { timed, turnStartClock, type TurnStartClock } from "../../perf/turn-starts.ts";
 import { acpMissingSession } from "./rpc-error.ts";
 import { readSessionReport } from "./session-reports.ts";
@@ -1291,7 +1291,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
                 : promptInput.text;
             const imageBlocks = support.images === true && runtimeAcceptsImages
               ? await readAcpImageBlocks(turn.images ?? [])
-              : []; const media = await readAcpMediaLinks(support.mediaLinks === true && !turn.guestConfined ? turn.text : "", imageBlocks.reduce((sum, block) => sum + Math.floor(block.data.length * 3 / 4), 0));
+              : []; const media = await readAcpMediaLinks(support.mediaLinks === true && !turn.guestConfined ? extractLatestTurnMediaScope(promptTurn.text) : "", imageBlocks.reduce((sum, block) => sum + Math.floor(block.data.length * 3 / 4), 0));
             if (support.modelVariants && !modelControls.confirms(cliTurn.model)) {
               throw new Error(`${support.displayName} changed model before the prompt`);
             }
@@ -1306,7 +1306,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
             const result = await retryErrorReply(DRIVER_KIND, current, session, promptOutcome,
               async () => { promptOutcome = await support.promptOutcome?.(instanceId, sessionId); }, () => request(
               "session/prompt",
-              { sessionId, prompt: [{ type: "text", text: text + media.note }, ...imageBlocks, ...media.blocks, ...(contextNote ? [{ type: "text", text: contextNote }] : [])] },
+              { sessionId, prompt: [{ type: "text", text: fitAcpPromptText(DRIVER_KIND, text, media.note) }, ...imageBlocks, ...media.blocks, ...(contextNote ? [{ type: "text", text: contextNote }] : [])] },
               undefined,
               undefined,
               promptIdleMs,

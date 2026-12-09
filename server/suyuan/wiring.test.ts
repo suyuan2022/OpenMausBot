@@ -559,4 +559,31 @@ describe("suyuan-v2 thin-fork wiring", () => {
     expect(source("src/state/live-reply.ts")).toContain("stripLiveMultiBubbleMarkers(item.text.slice(0, end), item.done)");
     expect(source("src/suyuan/quiet-english.ts")).toContain("terminalItems.has(`${turn}:${message.itemId}`)");
   });
+
+  it("wires compaction-gap unseen guard, historical media-link isolation, and cross-harness prompt budget", () => {
+    const delta = source("server/delta-context.ts");
+    expect(delta).toContain("selectBoundedUnseen");
+    expect(delta).toContain("for (let i = last - 1; i >= 0; i--)");
+    expect(delta).toContain("return selectBoundedUnseen(");
+
+    const plan = source("server/resume-plan.ts");
+    expect(plan).toContain("unseenForcesRebuild");
+    expect(plan).toContain("const unseen = rawUnseen && !unseenForcesRebuild(rawUnseen) ? rawUnseen : undefined;");
+
+    const reg = source("server/suyuan/register.ts");
+    expect(reg).toContain('export { fitTurnPromptForHarness } from "./unseen-prompt-guard.ts";');
+
+    const index = source("server/index.ts");
+    expect(index).toContain("fitTurnPromptForHarness");
+    expect(index).toContain("renderUnseen(usesNativeImageInput ? replayImagesAsFiles(unseen).transcript : unseen)");
+    expect(index).toContain("buildRecoveryText({ text: userTurnText, transcript: replay.transcript })");
+    expect(index).toContain("text: fitTurnPromptForHarness(instance.driverKind,");
+    expect(index).toContain("recoveryText: fitTurnPromptForHarness(instance.driverKind,");
+
+    const acp = source("server/drivers/acp/core.ts");
+    expect(acp).toContain("extractLatestTurnMediaScope");
+    expect(acp).toContain("fitAcpPromptText");
+    expect(acp).toContain("extractLatestTurnMediaScope(promptTurn.text)");
+    expect(acp).toContain("fitAcpPromptText(DRIVER_KIND, text, media.note)");
+  });
 });

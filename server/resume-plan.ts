@@ -1,5 +1,6 @@
 import { handedStateUsable, unseenMessages, type ContextMessage, type HandedState } from "./delta-context.ts";
 import { canResume, engineIsFresh } from "./turn-context.ts";
+import { unseenForcesRebuild } from "./suyuan/unseen-prompt-guard.ts";
 
 export interface ResumePlanInput {
   task: { resumeCursors: Record<string, unknown>; lastInstanceId?: string; handedMessages?: Record<string, HandedState>; rewound?: boolean; appliedCompactionId?: string };
@@ -23,7 +24,8 @@ export function resumePlan(input: ResumePlanInput) {
   const fresh = !rewound && !externalMarker && engineIsFresh({ instanceId, lastInstanceId: task.lastInstanceId, resumeCursors: cursors, transcript: input.replayable });
   const cursor = cursors[instanceId];
   const handed = input.strictResume && !rewound && !contextReset && !fresh && !externalMarker && cursor !== undefined ? task.handedMessages?.[instanceId] : undefined;
-  const unseen = handed && handedStateUsable(handed, cursor, input.contextOrder) ? unseenMessages(input.replayable, input.contextOrder, handed) : undefined;
+  const rawUnseen = handed && handedStateUsable(handed, cursor, input.contextOrder) ? unseenMessages(input.replayable, input.contextOrder, handed) : undefined;
+  const unseen = rawUnseen && !unseenForcesRebuild(rawUnseen) ? rawUnseen : undefined;
   const externalUpdate = Boolean(input.coordinationResumed || unseen?.some((m) => m.keep));
   /** A Codex thread keeps the last effort it was sent and no turn can clear it, so one holding a level is rebuilt, not resumed. */
   const stale = (config: string): boolean => {
