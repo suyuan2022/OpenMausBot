@@ -72,7 +72,7 @@ export function quietRow(message: Message, showToolCalls: boolean): boolean {
 
 export interface TranscriptSlot {
   /** The bubble group this row joins, or null for a row that is no bubble (a card, a chip, a separator line). */
-  group: "bot" | "user" | null;
+  group: string | null;
   /** The row draws nothing, so it neither joins nor breaks a group. */
   hidden: boolean;
   /** Something stands between this row and the one above it: a day stamp, the unread line, a caption. */
@@ -131,10 +131,13 @@ export function simpleRowLayout(items: readonly TranscriptItem[], { botId, showT
     const stamped = needsStamp(previous && rowsOf(previous).at(-1), rowsOf(item)[0]!, true) && i > 0 || i === dividerAt;
     if (item.kind !== "message") return { group: null, hidden: !showToolCalls, breakBefore: stamped || i === 0, breakAfter: false, stamped };
     const m = item.message;
-    const group = isCancelledTranscriptRow(m) ? null : bubbleGroup(m, botId);
+    const isAutoBubble = Boolean(m.automation && !m.automation.copyOf && m.role === "bot" && m.kind === "text" && !m.publishedPage && !m.template && !m.helperFollowup && !(isPureLeakedSystemHarnessMessage(m.text) && !m.attachments?.length));
+    const group = isCancelledTranscriptRow(m) ? null
+      : isAutoBubble ? `automation:${m.automation!.runId}:${m.automation!.turnId ?? ""}`
+        : bubbleGroup(m, botId);
     const hidden = !group && (quietRow(m, showToolCalls) || (m.role === "bot" && m.kind === "text" && !m.publishedPage && !m.template && !peerRequest(m, botId) && isPureLeakedSystemHarnessMessage(m.text) && !m.attachments?.length));
     const sender = m.role === "bot" && !peerLine(m) && !peerRequest(m, botId) ? botId : null;
-    return { group, hidden, breakBefore: stamped || i === 0 || Boolean(m.automation), breakAfter: Boolean(m.setupOffer), stamped, sender };
+    return { group, hidden, breakBefore: stamped || i === 0 || Boolean(m.automation && !m.automation.continued), breakAfter: Boolean(m.setupOffer), stamped, sender };
   });
   return { joins: bubbleJoins(slots), tucks: cardTucks(slots) };
 }

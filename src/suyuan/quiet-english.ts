@@ -34,6 +34,7 @@ type Line = {
   kind: string;
   text?: string | null;
   turnId?: string;
+  itemId?: string;
   turnTerminal?: boolean;
   from?: { botId: string } | null;
   reaction?: unknown;
@@ -54,11 +55,14 @@ const plainWords = (message: object) =>
 /** `messages` without the bots' all-English lines along the way; the same array when none is left out. The `keep` ids
  * always stay. */
 export function withoutEnglishSteps<M extends Line>(messages: M[], keep: readonly (string | null | undefined)[] = []): M[] {
-  const answered = new Set<string>(), turnEnds = new Map<string, number>(), lastLines = new Map<string, number>();
+  const answered = new Set<string>(), terminalItems = new Set<string>(), turnEnds = new Map<string, number>(), lastLines = new Map<string, number>();
   messages.forEach((message, index) => {
     if (!message.turnId) return;
     turnEnds.set(message.turnId, index);
-    if (message.turnTerminal) answered.add(message.turnId);
+    if (message.turnTerminal) {
+      answered.add(message.turnId);
+      if (message.itemId) terminalItems.add(`${message.turnId}:${message.itemId}`);
+    }
     if (message.role !== "user" && message.kind === "text" && message.text) lastLines.set(message.turnId, index);
   });
   const hidden = new Set<string>();
@@ -73,7 +77,8 @@ export function withoutEnglishSteps<M extends Line>(messages: M[], keep: readonl
     if (message.kind !== "text" || !message.text) continue;
     const speaker = message.from?.botId ?? "", turn = message.turnId;
     const endedUnmarked = turn !== undefined && !answered.has(turn) && turnEnds.get(turn)! < messages.length - 1 && lastLines.get(turn) === index;
-    const along = turn ? !message.turnTerminal && !endedUnmarked : spokeLater.has(speaker);
+    const sameAnswerItem = Boolean(turn && message.itemId && terminalItems.has(`${turn}:${message.itemId}`));
+    const along = turn ? !message.turnTerminal && !sameAnswerItem && !endedUnmarked : spokeLater.has(speaker);
     if (along && !keep.includes(message.id) && plainWords(message) && allEnglish(message.text)) hidden.add(message.id);
     spokeLater.add(speaker);
   }

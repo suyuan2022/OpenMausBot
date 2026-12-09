@@ -534,4 +534,29 @@ describe("suyuan-v2 thin-fork wiring", () => {
     expect(reports).toContain("shouldNotifyAutomationTurn({");
     expect(reports).toContain("deps.quietHours?.shouldHold(run)");
   });
+
+  it("wires explicit multi-bubble split across server, automation reports, captions, bubble stacking, and live streaming", () => {
+    const reg = source("server/suyuan/register.ts");
+    expect(reg).toContain('export { clearReplyFirstMessageId, persistAssistantText, takeReplyFirstMessageId } from "./multi-bubble.ts";');
+
+    const index = source("server/index.ts");
+    expect(index).toContain("clearReplyFirstMessageId, persistAssistantText, takeReplyFirstMessageId");
+    expect(index).toContain("persistAssistantText({");
+    expect(index).toContain("takeReplyFirstMessageId(event.threadId)");
+    expect(index).toContain("clearReplyFirstMessageId(event.threadId)");
+    expect(index).toContain("...(replyFirstId ? { messageId: replyFirstId } : {})");
+
+    const reports = source("server/automation-reports.ts");
+    expect(reports).toContain('from "../shared/suyuan/multi-bubble.ts"');
+    expect(reports).toContain("splitMultiBubbleText(reply.text)");
+    expect(reports).toContain("multiBubblePreviewText(parts)");
+    expect(reports).toContain("continued: true as const");
+
+    expect(source("packages/phone-protocol/src/routine-run.ts")).toContain("continued?: true;");
+    expect(source("src/components/RoutineRunCard.tsx")).toContain("if (line.continued) return null;");
+    expect(source("src/components/chat-bubble.ts")).toContain("Boolean(m.automation && !m.automation.continued)");
+    expect(source("src/state/live-reply.ts")).toContain('import { stripLiveMultiBubbleMarkers } from "../../shared/suyuan/multi-bubble";');
+    expect(source("src/state/live-reply.ts")).toContain("stripLiveMultiBubbleMarkers(item.text.slice(0, end), item.done)");
+    expect(source("src/suyuan/quiet-english.ts")).toContain("terminalItems.has(`${turn}:${message.itemId}`)");
+  });
 });

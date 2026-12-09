@@ -10,6 +10,7 @@ import { redactSecretsInText } from "../../shared/redact";
 import { isPureLeakedSystemHarnessMessage } from "../../shared/system-message-guard";
 import { liveCut } from "@/suyuan/live-stream-cut"; // suyuan fork
 import { endsShown, quietLive } from "@/suyuan/quiet-english"; // suyuan fork
+import { stripLiveMultiBubbleMarkers } from "../../shared/suyuan/multi-bubble"; // suyuan fork
 import type { Message } from "@/state/store";
 
 export interface LiveReplyItem {
@@ -183,7 +184,7 @@ export function isLiveReply(message: Pick<Message, "id">): boolean {
 /** What a streaming item shows. The last word waits for the space after it, so a secret is masked whole or not shown. */
 export function liveReplyText(item: Pick<LiveReplyItem, "text" | "done">): string {
   const end = item.done ? item.text.length : liveCut(item.text); // suyuan fork: Chinese has no spaces to wait for
-  const text = item.text.slice(0, end);
+  const text = stripLiveMultiBubbleMarkers(item.text.slice(0, end), item.done); // suyuan fork
   return isClientCancellation(text) ? "" : redactSecretsInText(text);
 }
 

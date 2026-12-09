@@ -21,6 +21,7 @@ import {
   shouldDeliverAutomationTurn, shouldNotifyAutomationTurn, stripLeadingProgressNote, type TurnAttachment,
 } from "./suyuan/automation-report-turns.ts";
 import type { AutomationQuietHours } from "./suyuan/automation-quiet-hours.ts";
+import { multiBubblePreviewText, splitMultiBubbleText } from "../shared/suyuan/multi-bubble.ts";
 
 const NEEDS_INPUT = /^\s*needs input:\s*/i;
 
@@ -30,6 +31,7 @@ export type RunReply = { quiet: true } | { quiet: false; text: string; question?
 export function readRunReply(text: string, attached = false): RunReply {
   if (isQuietAutomationReply(text) || (!text.trim() && !attached)) return { quiet: true };
   const cleaned = stripLeadingProgressNote(text);
+  if (!attached && splitMultiBubbleText(cleaned).length === 0) return { quiet: true };
   const lines = cleaned.split(/\r?\n/);
   const question = needsInputQuestion(cleaned);
   if (question === undefined) return { quiet: false, text: cleaned };
@@ -145,7 +147,7 @@ export function createAutomationReports(deps: AutomationReportDeps) {
     return bot && task && !task.routineRunId ? { bot, threadId: task.threadId } : null;
   };
 
-  const lineOf = (run: RoutineRun, extra: Pick<AutomationLine, "needsYou" | "failed" | "partial" | "recovered" | "copyOf" | "turnId">): AutomationLine => ({
+  const lineOf = (run: RoutineRun, extra: Pick<AutomationLine, "needsYou" | "failed" | "partial" | "recovered" | "copyOf" | "turnId" | "continued">): AutomationLine => ({
     routineId: run.routineId, runId: run.id, name: run.routineName, trigger: run.eventSource ?? run.triggerSource ?? (run.manual ? "manual" : "schedule"),
     executionThreadId: run.threadId!, scheduledFor: run.scheduledFor, ...extra,
   });
@@ -278,20 +280,29 @@ export function createAutomationReports(deps: AutomationReportDeps) {
     }
     const reply: Extract<RunReply, { quiet: false }> = said.quiet ? { quiet: false, text: recoveredText(run.routineName, run.finishedAt ?? Date.now(), language) } : said;
     const files = recovered ? [] : attachments;
+    const rawParts = recovered ? [reply.text] : splitMultiBubbleText(reply.text);
+    const parts = rawParts.length ? rawParts : [""];
     const stampTurn = Boolean((line.intermediate || priorPosted) && turnKey);
-    const posted = store.appendMessage(target.threadId, {
-      role: "bot", kind: "text", text: reply.text,
-      ...(files.length ? { attachments: files } : {}),
-      automation: lineOf(run, {
-        ...(recovered ? { recovered: true } : reply.question ? { needsYou: true } : {}),
-        ...(stampTurn ? { turnId: turnKey } : {}),
-      }),
-    });
+    const baseLine = {
+      ...(recovered ? { recovered: true as const } : reply.question ? { needsYou: true as const } : {}),
+      ...(stampTurn ? { turnId: turnKey } : {}),
+    };
+    let firstPosted!: Message;
+    for (let i = 0; i < parts.length; i += 1) {
+      const bubble = store.appendMessage(target.threadId, {
+        role: "bot", kind: "text", text: parts[i]!,
+        ...(i === 0 && files.length ? { attachments: files } : {}),
+        automation: lineOf(run, { ...baseLine, ...(i > 0 ? { continued: true as const } : {}) }),
+      });
+      if (i === 0) firstPosted = bubble;
+    }
+    const posted = firstPosted;
     deps.routines()?.noteReport(run.id, { state: "posted", threadId: target.threadId, messageId: posted.id });
     deps.wrote(target.bot, target.threadId);
     if (reply.question !== undefined || routineRunNeedsReview(run)) store.patchTask(target.bot.id, target.threadId, { unread: true });
     if (shouldNotifyAutomationTurn({ intermediate: line.intermediate, recovered, question: reply.question })) {
-      const summary = reply.question ?? (reply.text || (files[0] && "name" in files[0] && files[0].name) || "Attachment");
+      const preview = multiBubblePreviewText(parts);
+      const summary = reply.question ?? (preview || (files[0] && "name" in files[0] && files[0].name) || "Attachment");
       deps.notify(reply.question ? "question" : "done", target.bot, target.threadId, `${run.routineName}: ${summary}`, { messageId: posted.id, routineId: run.routineId, ...(run.threadId ? { executionThreadId: run.threadId } : {}) });
     }
     return true;
@@ -431,7 +442,8 @@ export function createAutomationReports(deps: AutomationReportDeps) {
         if (noted.quiet) {
           if (!intermediate) deps.routines()?.noteReport(run.id, { state: "quiet" });
         } else if (bot && shouldNotifyAutomationTurn({ intermediate, question: noted.question })) {
-          const send = () => deps.notify(noted.question ? "question" : "done", bot, run.threadId!, noted.question ?? (noted.text || (attachments[0] && "name" in attachments[0] && attachments[0].name) || "Attachment"), { ...(source ? { messageId: source.id } : {}), routineId: run.routineId, executionThreadId: run.threadId! });
+          const preview = multiBubblePreviewText(splitMultiBubbleText(noted.text));
+          const send = () => deps.notify(noted.question ? "question" : "done", bot, run.threadId!, noted.question ?? (preview || (attachments[0] && "name" in attachments[0] && attachments[0].name) || "Attachment"), { ...(source ? { messageId: source.id } : {}), routineId: run.routineId, executionThreadId: run.threadId! });
           if (deps.quietHours) deps.quietHours.deferOrRun(run, send, `direct-reply:${run.id}:${turnKey ?? ""}`);
           else send();
         }

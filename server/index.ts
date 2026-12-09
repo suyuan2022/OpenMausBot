@@ -47,7 +47,7 @@ import { escapeAttribute } from "../src/lib/composer-attachments.ts";
 import { signInCardResumePrompt, signInCardWaits, signInOutcome } from "../shared/sign-in-request.ts"; import { createHandoffRequests } from "./host/handoff-requests.ts";
 
 import { createRoomTurnLevels } from "./room-turn-level.ts";
-import { createSignInSettle } from "./host/sign-in-settle.ts"; import { createNoTerminal } from "./host/no-terminal.ts"; import { createPlaceMoves, type ComputerSelection } from "./host/place-move.ts"; import { createPersonLanguages, THIS_COMPUTER } from "./host/person-languages.ts"; import "./server-line-packs.ts"; import { conversationLanguage, serverLine, setConversationLanguage } from "./server-lines.ts"; import { automationQuietHours, refusePublicPairing, suyuanFrame, suyuanUpgrades } from "./suyuan/register.ts"; import { webPushFor } from "./suyuan/web-push.ts"; import { autoPinPatch, screenMcpNames, screenMcpWording, withoutAutoBrowserPin } from "./suyuan/screen-mcp.ts"; import { watchConfigFile } from "./suyuan/config-reload-host.ts"; import { qualifyBareCodexModel } from "./suyuan/codex-official-alias.ts"; import { deliverPlainReminder } from "./suyuan/plain-reminder.ts"; import { takeRunWith, type RunWithDeps } from "./suyuan/run-with.ts"; import { commandChecks } from "./suyuan/check-first.ts"; import { homeThread, isHome } from "./suyuan/home.ts"; import { lineReadByVisible as suyuanLineReadByVisible, readsWith as suyuanReadsWith } from "./suyuan/inbox-read.ts"; import { applyThreadModelPlan, handoffModelNote, prepareTargetThreadModel, revertThreadModelPlan, validateHandoffModel, type ThreadModelPlan } from "./suyuan/handoff-model.ts"; import type { StopScope } from "./suyuan/stop-turn-only.ts";
+import { createSignInSettle } from "./host/sign-in-settle.ts"; import { createNoTerminal } from "./host/no-terminal.ts"; import { createPlaceMoves, type ComputerSelection } from "./host/place-move.ts"; import { createPersonLanguages, THIS_COMPUTER } from "./host/person-languages.ts"; import "./server-line-packs.ts"; import { conversationLanguage, serverLine, setConversationLanguage } from "./server-lines.ts"; import { automationQuietHours, refusePublicPairing, suyuanFrame, suyuanUpgrades, clearReplyFirstMessageId, persistAssistantText, takeReplyFirstMessageId } from "./suyuan/register.ts"; import { webPushFor } from "./suyuan/web-push.ts"; import { autoPinPatch, screenMcpNames, screenMcpWording, withoutAutoBrowserPin } from "./suyuan/screen-mcp.ts"; import { watchConfigFile } from "./suyuan/config-reload-host.ts"; import { qualifyBareCodexModel } from "./suyuan/codex-official-alias.ts"; import { deliverPlainReminder } from "./suyuan/plain-reminder.ts"; import { takeRunWith, type RunWithDeps } from "./suyuan/run-with.ts"; import { commandChecks } from "./suyuan/check-first.ts"; import { homeThread, isHome } from "./suyuan/home.ts"; import { lineReadByVisible as suyuanLineReadByVisible, readsWith as suyuanReadsWith } from "./suyuan/inbox-read.ts"; import { applyThreadModelPlan, handoffModelNote, prepareTargetThreadModel, revertThreadModelPlan, validateHandoffModel, type ThreadModelPlan } from "./suyuan/handoff-model.ts"; import type { StopScope } from "./suyuan/stop-turn-only.ts";
 import { RoomMemberLock } from "./room-member-lock.ts";
 import { approvalHeldNote, approvalHeldReason, approvalModeForOrigin, autoVerdict, deliverFullAccessApproval, undeliveredApprovalTool } from "./auto-approve.ts"; import { readsOwnFiles } from "./own-file-reads.ts";
 import { bindSafetyFloor, denyAtSafetyFloor, heldAtSafetyFloor, safetyFloorOn } from "./safety-floor-gate.ts";
@@ -6337,19 +6337,17 @@ bus.subscribe((event: RuntimeEvent) => {
   // A client abort sometimes arrives as assistant text or runtime.error: one stopped row, no half reply (a person's Stop keeps what was said). One turn can emit both.
   const pushStoppedTurn = (turnId: string | undefined) => {
     const byPerson = personStops.stopped(event.threadId, turnId);
-    if (!byPerson) lastReply.delete(event.threadId);
+    if (!byPerson) { lastReply.delete(event.threadId); clearReplyFirstMessageId(event.threadId); }
     stoppedTurns.set(event.threadId, turnId ?? liveTurnByThread.get(event.threadId));
     const row = stoppedTurnRow(store.messagesFor(event.threadId), turnId, byPerson, personStops.stopper(event.threadId));
     if (row) pushMessage(row);
   };
   const pushAssistantText = (text: string, turnId: string | undefined) => {
     const spoken = assistantTranscript(text);
-    if (spoken.kind === "stopped") {
-      pushStoppedTurn(turnId);
-      return;
-    }
-    pushMessage({ role: "bot", kind: "text", text: spoken.text, turnId, ...(event.type === "item.completed" && event.itemId ? { itemId: event.itemId } : {}) });
-    lastReply.set(event.threadId, spoken.text);
+    if (spoken.kind === "stopped") { pushStoppedTurn(turnId); return; }
+    const isRoutineExec = Boolean(bot && (routines?.runForThread(event.threadId) || store.taskByThread(bot.id, event.threadId)?.routineRunId));
+    const saved = persistAssistantText({ threadId: event.threadId, text: spoken.text, turnId, itemId: event.type === "item.completed" ? event.itemId : undefined, allowSplit: Boolean(bot && !group && !isRoutineExec), preserveMarkers: isRoutineExec, pushMessage });
+    if (saved.firstMessageId) lastReply.set(event.threadId, saved.preview);
   };
   const landParkedFiles = () => {
     const { files, strays } = takeParkedFiles(turnAttachmentsByTurn, event.threadId, event.turnId);
@@ -6657,7 +6655,7 @@ bus.subscribe((event: RuntimeEvent) => {
           .map((message) => message.text ?? "").join("\n"));
       }
       if (bot) void replyVoiceNotes.turnSettled({ bot, threadId: event.threadId, turnId: completedTurnId, stoppedByPerson: personStops.stopped(event.threadId, completedTurnId), internal, ...(event.ok ? {} : { ending: { stop: turnStops.read(event.threadId, completedTurnId), cause: turnStops.failureCause(event), interrupted: event.stopReason === "interrupted" } }) });
-      const reply = lastReply.get(event.threadId) ?? "";
+      const reply = lastReply.get(event.threadId) ?? "", replyFirstId = takeReplyFirstMessageId(event.threadId);
       if (personStops.stopped(event.threadId, completedTurnId)) pushStoppedTurn(completedTurnId);
       personStops.turnEnded(event.threadId, completedTurnId);
       lastReply.delete(event.threadId);
@@ -6765,7 +6763,7 @@ bus.subscribe((event: RuntimeEvent) => {
         if (!routineReportThread && (!internal || reviewAnswer) && !checkWork.holds(event.threadId) && (!routineRun || routineRunNeedsReview(routineRun, reply) || personWaits.open(event.threadId))) store.patchTask(bot.id, event.threadId, { unread: true }, { turnEnd: true });
         if (routineRun && routineReportThread !== event.threadId) automationReports.runSettled(routineRun, completedTurnId);
         else if ((!routineRun || routineRun.status === "completed") && (!internal || reviewAnswer) && !computerSelectionTurns.get(event.threadId)?.selected && doneNotice.atTurnEnd({ botId: bot.id, threadId: event.threadId, review: reviewAnswer, ok: event.ok, routine: Boolean(routineRun) }) === "notify" && !personWaits.atTurnEnd(event.threadId, reply) && !unaskedBotThread(settledTask, store.activePath(event.threadId))) {
-          const sendDoneNotice = () => notify(buildNotification("done", bot, event.threadId, routineRun ? reply || routineRun.output || routineRun.routineName : reply, { avatarUrl: bot.avatarUrl }), routineRun ? { routine: true } : reviewAnswer ? { summary: true } : undefined); if (routineRun) automationQuietHours.deferOrRun(routineRun, sendDoneNotice, `routine-done:${routineRun.id}`); else sendDoneNotice();
+          const sendDoneNotice = () => notify(buildNotification("done", bot, event.threadId, routineRun ? reply || routineRun.output || routineRun.routineName : reply, { avatarUrl: bot.avatarUrl }), { ...(routineRun ? { routine: true } : reviewAnswer ? { summary: true } : {}), ...(replyFirstId ? { messageId: replyFirstId } : {}) }); if (routineRun) automationQuietHours.deferOrRun(routineRun, sendDoneNotice, `routine-done:${routineRun.id}`); else sendDoneNotice();
         }
         if (screenPollers.has(event.threadId)) {
           // Keep the thread busy until the final END-state capture: an accepted follow-up must not take the desktop first.
@@ -9028,7 +9026,7 @@ async function deleteBotWithLifecycle(botId: string, revalidate: () => void = ()
           }
           stopScreenPoller(bot.id);
           activeVpsThreads.delete(bot.id);
-          lastReply.delete(bot.threadId);
+          lastReply.delete(bot.threadId); clearReplyFirstMessageId(bot.threadId);
           const target = perBotLocalVmTarget(bot.id);
           localVmIdles.get(target.key)?.cancel();
           localVmIdles.delete(target.key);

@@ -40,6 +40,7 @@
 | 回复中默认停止并发送 | 不支持中途插话的 1:1 引擎（如 Antigravity）在回复中发消息默认走 `restart` 自动停轮并发送，等待上轮收尾期间不再闪出「停止并发送」灰条，消息直接留聊天中；Ctrl/⌘ 或发送下拉仍可切排队 | `src/suyuan/follow-up.ts`、`server/steer-queue.ts` | 仅自用 |
 | 公网配对默认关闭与开窗 | 公网配对入口默认 403 拒绝（已登录态零影响），需绑新设备时仅本机开限时窗口（默认 5 分钟自动关） | `server/suyuan/public-pairing-gate.ts`、`scripts/suyuan/public-pairing.sh` | 仅自用 |
 | 自动任务免打扰与防空推 | 自动任务与失败通知 00:00–10:00 攒到 10 点统一发，等队友中间轮不单独推手机，进度句粘 NOTHING NEW 判安静并剥开头进度句 | `server/suyuan/automation-quiet-hours.ts`、`automation-report-turns.ts` | 仅自用 |
+| 显式分段多气泡独立入库 | 约定独立行 `<<<SPLIT>>>` 服务端拆多条独立消息（覆盖定时任务投递与 1:1 聊天，限 8 条防刷屏，代码块与群聊不误拆），整轮仅 1 次推送/收件箱指首条，后续定时气泡隐抬头紧凑叠排、流式藏标记无重影 | [docs/suyuan/multi-bubble-split.md](docs/suyuan/multi-bubble-split.md) | 仅自用 |
 
 ## 硬红线与仓库外依赖
 

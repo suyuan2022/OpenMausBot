@@ -48,4 +48,6 @@ export interface AutomationLine {
   copyOf?: string;
   /** The turn in executionThreadId that emitted this line (suyuan fork multi-turn reporting). */
   turnId?: string;
+  /** True on the 2nd..Nth bubbles split from one automation report turn (suyuan fork): keeps metadata without repeating the caption. */
+  continued?: true;
 }
