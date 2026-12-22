@@ -8,6 +8,7 @@ import { writeFileAtomic } from "../atomic.ts";
 import { DATA_DIR } from "../config.ts";
 import type { ModelCatalog } from "../contracts.ts";
 import { parseVersionTriple, versionAtLeast, type VersionTriple } from "../drivers/acp/version-probe.ts";
+import { withClaude56 } from "../suyuan/claude-5-6.ts";
 import { BUNDLED_MODEL_MANIFEST, bundledEngineCatalog, engineCatalogFrom } from "./bundled.ts";
 import { parseModelManifest, type ManifestEngine, type ManifestPrice, type ModelManifestData } from "./schema.ts";
 
@@ -113,7 +114,7 @@ export class ModelManifestStore {
       }
       // A release can correct a model before the next successful fetch, so an older cache must not hide its copy.
       if (updatedAtMs(this.bundled) > updatedAtMs(parsed.manifest)) return;
-      this.manifest = parsed.manifest;
+      this.manifest = withClaude56(parsed.manifest);
       this.fetchedAtMs = typeof raw.fetchedAtMs === "number" && Number.isFinite(raw.fetchedAtMs) ? raw.fetchedAtMs : null;
     } catch (error) {
       this.log(`could not read the cached manifest (${message(error)})`);
@@ -187,7 +188,7 @@ export class ModelManifestStore {
       try { json = JSON.parse(text); } catch { throw new Error("not valid JSON"); }
       const parsed = parseModelManifest(json, { nowMs: this.now });
       if (!parsed.ok) throw new Error(parsed.error);
-      return parsed.manifest;
+      return withClaude56(parsed.manifest);
     } catch (error) {
       if (controller.signal.aborted) throw new Error("it did not answer in time");
       throw error;

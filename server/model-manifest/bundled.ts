@@ -1,11 +1,12 @@
 // The bundled manifest, importable before anything else in the server: the drivers build their fixed lists from it at load.
 import type { ModelCatalog } from "../contracts.ts";
+import { withClaude56 } from "../suyuan/claude-5-6.ts";
 import bundledManifestJson from "./model-manifest.json" with { type: "json" };
 import { parseModelManifest, type ManifestEngine, type ModelManifestData } from "./schema.ts";
 
 const parsedBundle = parseModelManifest(bundledManifestJson, { strict: true, nowMs: Number.MAX_SAFE_INTEGER / 2 });
 if (!parsedBundle.ok) throw new Error(`The bundled model manifest is invalid (${parsedBundle.error})`);
-export const BUNDLED_MODEL_MANIFEST: ModelManifestData = parsedBundle.manifest;
+export const BUNDLED_MODEL_MANIFEST: ModelManifestData = withClaude56(parsedBundle.manifest);
 
 /** The manifest's engine as the picker wants it; legacy models stay valid in a saved bot but are not offered for new picks. */
 export function engineCatalogFrom(manifest: ModelManifestData, engine: ManifestEngine): ModelCatalog | null {

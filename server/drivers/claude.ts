@@ -23,7 +23,7 @@ import { claudeElicitations } from "./claude-elicitation.ts"; import { claudePre
 import { claudeCostSnapshot, readCostHistory, recordCostState, restoredCostBase, turnCostFromRunningTotal } from "./claude-cost-history.ts";
 export { claudeCostSnapshot, restoredCostBase, turnCostFromRunningTotal, type ClaudeCostSnapshot } from "./claude-cost-history.ts";
 import { classifyResumeFailure, mayReplay, rebuiltSessionNotice, recoveryPromptFor } from "../resume-recovery.ts";
-import { ClaudeLoginController } from "./claude-login-auth.ts";
+import { ClaudeLoginController } from "./claude-login-auth.ts"; import { raiseClaude56Output } from "../suyuan/claude-5-6.ts";
 
 import type {
   DriverCreateInput,
@@ -130,7 +130,7 @@ function claudeEnvironment(
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
   stripWorkspaceCredentialEnv(env);
-  const applied = applyClaudeInject(env, model);
+  const applied = applyClaudeInject(env, model); raiseClaude56Output(env, model); // suyuan fork
   // An inherited ANTHROPIC_API_KEY would flip a subscription login to pay-as-you-go.
   if (!applied.injected && !instanceEnvironment.ANTHROPIC_API_KEY) delete env.ANTHROPIC_API_KEY;
   return env;

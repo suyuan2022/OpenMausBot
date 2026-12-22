@@ -19,6 +19,12 @@ describe("suyuan-v2 thin-fork wiring", () => {
     expect(claude).toContain("for (const img of shownToolImages(b.tool_use_id, extractMcpImages(b.content)))");
   });
 
+  it("adds Claude 5.6 to the bundled, cached and downloaded model lists and raises its output limit", () => {
+    expect(source("server/model-manifest/bundled.ts")).toContain("withClaude56(parsedBundle.manifest)");
+    expect(source("server/model-manifest/manifest.ts").match(/withClaude56\(parsed\.manifest\)/g)).toHaveLength(2);
+    expect(source("server/drivers/claude.ts")).toContain("applyClaudeInject(env, model); raiseClaude56Output(env, model);");
+  });
+
   it("cuts Gemini's leaked thinking from Antigravity's replies as the server stores them, and nowhere else", () => {
     expect(source("server/drivers/acp/core.ts")).toContain("const text = antigravityText(DRIVER_KIND, stripLeakedSystemHarnessMessages(raw));");
     expect(source("shared/system-message-guard.ts")).not.toContain("thought-leak");

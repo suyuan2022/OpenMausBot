@@ -12,6 +12,8 @@ describe("model context window fallback", () => {
     expect(modelContextWindow("claude-sonnet-5-5-local")).toBe(200_000);
     expect(modelContextWindow("claude-sonnet-5-5garbage")).toBe(200_000);
     expect(modelContextWindow("omlx::claude-sonnet-5-5")).toBe(200_000);
+    for (const id of ["claude-sonnet-5-6", "claude-opus-5-6", "claude-sonnet-5.6", "claude-opus-5-6[1m]"]) expect(modelContextWindow(id)).toBe(1_000_000);
+    expect(modelContextWindow("claude-sonnet-5-60")).toBe(200_000);
     expect(modelContextWindow("claude-opus-5")).toBe(200_000);
     expect(modelContextWindow("claude-opus-5-5")).toBe(1_000_000);
     expect(modelContextWindow("claude-opus-5.5")).toBe(1_000_000);
